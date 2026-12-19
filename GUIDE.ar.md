@@ -10,7 +10,7 @@
 
 ## ١. التثبيت (حوالي ٣ دقايق)
 
-1. نزّل ملف ZIP حق مختبر المايك (من صفحة **Releases** أو الزر الأخضر **Code** ← **Download ZIP**).
+1. نزّل **MooNxShaDoOWs-Mic-Lab-Setup.zip** من **[آخر إصدار](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/releases/latest)** (أقل من 200 كيلو - الإعداد ينزّل الباقي).
 2. كلك يمين على ملف ZIP ← **Extract All** (استخراج الكل) ← افتح المجلد.
 3. دبل كلك على **`Setup.bat`**. يبني برنامج التثبيت على جهازك بمترجم C# اللي يجي مع ويندوز (كم ثانية) ويفتحه.
    - إذا طلعت لك رسالة *"Windows protected your PC"*: اضغط **More info** ← **Run anyway**.

@@ -22,12 +22,12 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("MooNxShaDoOW's Mic Lab - Setup")]
 [assembly: System.Reflection.AssemblyProduct("MooNxShaDoOW's Mic Lab")]
 [assembly: System.Reflection.AssemblyCompany("MooNxShaDoOW")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
 
 static class Info
 {
     public const string Name = "MooNxShaDoOW's Mic Lab";
-    public const string Version = "1.0";
+    public const string Version = "1.0.1";
     public const string Folder = "MooNxShaDoOWs Mic Lab";
     public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\MooNxShaDoOWsMicLab";
     public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -35,6 +35,10 @@ static class Info
     public const string Shortcut = "MooNxShaDoOW's Mic Lab.lnk";
     public const string PyVer = "3.12.10";
     public const string PyUrl = "https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip";
+    // The voice cleaner (DeepFilterNet3, 12.9 MB) isn't in the small Setup zip: it comes from this repository, pinned to
+    // one commit and checked against its SHA-256 fingerprint like every other download.
+    public const string ModelUrl = "https://raw.githubusercontent.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/48b130fa48b248ee49094fad740ab58855d045c6/models/denoiser_model.onnx";
+    public const string ModelSha = "b758c49d6708a5b7979e3de185705a8a4915076c862fb17b1b304d9a72b75cdc";
     public const string WebView2Url = "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2";
     // the packages, exactly these files - their SHA-256 fingerprints as published on pypi.org
     public static readonly string[][] Wheels = {
@@ -254,7 +258,7 @@ class SetupForm : DarkForm
                             "then open Setup from the extracted folder.", Info.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return false;
         }
-        if (!File.Exists(Path.Combine(src, @"miclab\app.py")) || !File.Exists(Path.Combine(src, @"models\denoiser_model.onnx")))
+        if (!File.Exists(Path.Combine(src, @"miclab\app.py")))
         {
             MessageBox.Show("The Mic Lab's files aren't next to Setup.\n\nUnzip the whole MooNxShaDoOWs-Mic-Lab folder (not just Setup.exe) " +
                             "and run Setup from there.", Info.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -444,6 +448,19 @@ class SetupForm : DarkForm
                 foreach (var d in new[] { "miclab", "models", "launcher" }) CopyDir(Path.Combine(src, d), Path.Combine(dir, d));
                 foreach (var f in new[] { "icon.ico", "LICENSE", "CREDITS.md", "README.md", "GUIDE.md", "GUIDE.ar.md" })
                     if (File.Exists(Path.Combine(src, f))) File.Copy(Path.Combine(src, f), Path.Combine(dir, f), true);
+            }
+
+            string model = Path.Combine(dir, @"models\denoiser_model.onnx");
+            Step("Voice cleaner (DeepFilterNet3, 13 MB)", 6);
+            if (File.Exists(model) && Sha256(model) == Info.ModelSha) Log("   already here");
+            else
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(model));
+                string f = Path.Combine(dl, "denoiser_model.onnx");
+                if (!File.Exists(f) || Sha256(f) != Info.ModelSha) Download(Info.ModelUrl, f, 6, 10);
+                if (Sha256(f) != Info.ModelSha) { File.Delete(f); throw new Exception("The voice cleaner didn't match its fingerprint - the download was damaged. Run Setup again."); }
+                File.Copy(f, model, true);
+                Log("   fingerprint ok");
             }
 
             Step("Python " + Info.PyVer + " (python.org)", 10);

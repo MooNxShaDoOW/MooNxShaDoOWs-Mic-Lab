@@ -1,6 +1,8 @@
 """Tests for MooNxShaDoOW's Mic Lab.  Run:  python -m unittest discover -s tests"""
 import json
 import os
+import re
+import shutil
 import sys
 import threading
 import time
@@ -390,6 +392,72 @@ class TestRelease(unittest.TestCase):
             src = open(os.path.join(ROOT, f), encoding="utf-8").read()
             bad = re.findall(r"\.(?:TrimEnd|TrimStart|Trim|Split|Contains|StartsWith|EndsWith|IndexOf)\('(?:[^'\\]|\\.)'\s*[,)]", src)
             self.assertEqual(bad, [], f)
+
+    def test_release_zip_is_small_and_complete(self):
+        import tempfile, zipfile
+        sys.path.insert(0, os.path.join(ROOT, "installer"))
+        import make_zip
+        with tempfile.TemporaryDirectory() as d:
+            p = make_zip.build(d)
+            self.assertLess(os.path.getsize(p), 1 << 20, "the Setup zip should stay small")
+            names = set(zipfile.ZipFile(p).namelist())
+        pre = make_zip.NAME + "/"
+        for need in ("Setup.bat", "installer/Setup.cs", "miclab/app.py", "miclab/audio.py", "miclab/dsp.py", "miclab/selftest.py",
+                     "miclab/ui/index.html", "miclab/ui/app.js", "miclab/ui/app.css", "miclab/ui/icon.png",
+                     "launcher/MicLabWindow.cs", "icon.ico", "LICENSE", "CREDITS.md", "README.md", "GUIDE.md", "GUIDE.ar.md",
+                     "models/DeepFilterNet-LICENSE-MIT.txt", "models/DeepFilterNet-LICENSE-APACHE.txt"):
+            self.assertIn(pre + need, names)
+        # everything the app imports or serves is in it
+        for base, dirs, files in os.walk(os.path.join(ROOT, "miclab")):
+            dirs[:] = [x for x in dirs if x != "__pycache__"]
+            for f in files:
+                if not f.endswith(".pyc"):
+                    self.assertIn(pre + os.path.relpath(os.path.join(base, f), ROOT).replace(os.sep, "/"), names)
+        for f in names:
+            self.assertFalse(f.endswith(".onnx") or "/tests/" in f or "__pycache__" in f or "/user/" in f, f)
+        # Setup copies only files that the zip has (or that it downloads)
+        cs = open(os.path.join(ROOT, "installer", "Setup.cs"), encoding="utf-8").read()
+        for f in ("icon.ico", "LICENSE", "CREDITS.md", "README.md", "GUIDE.md", "GUIDE.ar.md"):
+            self.assertIn('"%s"' % f, cs)
+            self.assertIn(pre + f, names)
+
+    def test_setup_downloads_the_voice_cleaner_pinned(self):
+        import re, hashlib
+        cs = open(os.path.join(ROOT, "installer", "Setup.cs"), encoding="utf-8").read()
+        url = re.search(r'ModelUrl = "([^"]+)"', cs).group(1)
+        sha = re.search(r'ModelSha = "([0-9a-f]{64})"', cs).group(1)
+        self.assertRegex(url, r"^https://raw\.githubusercontent\.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/[0-9a-f]{40}/models/denoiser_model\.onnx$")
+        with open(MODEL, "rb") as f:
+            self.assertEqual(hashlib.sha256(f.read()).hexdigest(), sha, "Setup's fingerprint must match the model")
+        self.assertIn("Sha256(f) != Info.ModelSha", cs)
+        self.assertNotIn(r'models\\denoiser_model.onnx")))', cs, "Setup must not require the model next to it")
+
+    def test_versions_agree(self):
+        import re
+        import miclab.app as A
+        cs = open(os.path.join(ROOT, "installer", "Setup.cs"), encoding="utf-8").read()
+        self.assertEqual(re.search(r'Version = "([^"]+)"', cs).group(1), A.VERSION)
+
+    @unittest.skipUnless(shutil.which("mcs") and shutil.which("mono"), "needs Mono to build Setup")
+    def test_setup_builds_and_calls_only_dotnet48_methods(self):
+        """Build Setup.cs like Windows' csc would (C# 5) and list every .NET method it calls: none of the overloads
+        that exist in Mono but not in .NET Framework 4.8 (that was the MissingMethodException crash)."""
+        import tempfile, subprocess
+        with tempfile.TemporaryDirectory() as d:
+            exe, tool = os.path.join(d, "Setup.exe"), os.path.join(d, "calls.exe")
+            r = subprocess.run(["mcs", "-langversion:5", "-target:winexe", "-out:" + exe, "-r:System.Windows.Forms.dll",
+                                "-r:System.Drawing.dll", "-r:System.dll", "-r:System.IO.Compression.dll",
+                                "-r:System.IO.Compression.FileSystem.dll", os.path.join(ROOT, "installer", "Setup.cs")],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            subprocess.run(["mcs", "-out:" + tool, os.path.join(ROOT, "tests", "dotnet_calls.cs")], capture_output=True, check=True)
+            calls = subprocess.run(["mono", tool, exe], capture_output=True, text=True, check=True).stdout.splitlines()
+        self.assertGreater(len(calls), 100)
+        mono_only = [c for c in calls if re.match(r"System\.String::(TrimEnd|TrimStart|Trim|Split|Contains|StartsWith|EndsWith|"
+                                                  r"IndexOf|LastIndexOf|Join|Concat)\((Char\)|Char,|ReadOnlySpan)", c)
+                     or re.match(r"System\.String::Replace\(String,String,", c)
+                     or re.match(r"System\.String::(Contains|IndexOf)\(String,StringComparison\)", c)]
+        self.assertEqual(mono_only, [])
 
     def test_window_and_app_agree_on_the_port(self):
         import re

@@ -8,7 +8,8 @@ A step-by-step guide, from download to a great-sounding mic in Discord, OBS or y
 
 ## 1. Install (about 3 minutes)
 
-1. Download the Mic Lab ZIP (from the **Releases** page or the green **Code** button → **Download ZIP**).
+1. Download **MooNxShaDoOWs-Mic-Lab-Setup.zip** from the **[latest release](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/releases/latest)** (under 200 KB - Setup fetches
+   the rest).
 2. Right-click the ZIP → **Extract All** → open the extracted folder.
 3. Double-click **`Setup.bat`**. It builds the installer on your PC with the C# compiler that comes with Windows
    (a few seconds) and opens it.

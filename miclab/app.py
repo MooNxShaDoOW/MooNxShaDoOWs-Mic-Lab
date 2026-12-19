@@ -22,7 +22,7 @@ sys.path.insert(0, ROOT)
 from miclab import dsp                       # noqa: E402
 
 NAME = "MooNxShaDoOW's Mic Lab"
-VERSION = "1.0"
+VERSION = "1.0.1"
 PORT = 8790
 UI = os.path.join(HERE, "ui")
 MODEL = os.path.join(ROOT, "models", "denoiser_model.onnx")

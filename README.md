@@ -1,5 +1,7 @@
 # MooNxShaDoOW's Mic Lab
 
+[![Download](https://img.shields.io/github/v/release/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab?label=download&color=8b5cf6)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/releases/latest) [![Downloads](https://img.shields.io/github/downloads/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/total?color=22d3ee)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 A small, free mic app for Windows: it **cleans your voice live** (keyboard, fans, AC, street and room noise gone),
 then lets you shape it - **voice tone presets, bass / clarity / air, pitch, auto-level** - and sends it to Discord,
 OBS or any game as a normal microphone. Everything runs on your PC, on the CPU. No GPU, no account, nothing uploaded.
@@ -28,7 +30,8 @@ OBS or any game as a normal microphone. Everything runs on your PC, on the CPU. 
 > troubleshooting) is in **[GUIDE.md](GUIDE.md)** · بالعربي: **[GUIDE.ar.md](GUIDE.ar.md)**.
 
 
-1. Download the Mic Lab (green **Code** button → **Download ZIP**) and extract it.
+1. Download **[MooNxShaDoOWs-Mic-Lab-Setup.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/releases/latest)** (under 200 KB) from the latest release, right-click it →
+   **Extract All**.
 2. Double-click **`Setup.bat`**. It builds the installer on your PC with the C# compiler that comes with Windows
    (a few seconds), then the setup window opens. If Windows asks first, choose **Run** (or **More info** → **Run anyway**).
    A setup window opens:

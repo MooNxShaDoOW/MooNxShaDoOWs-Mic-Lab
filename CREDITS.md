@@ -10,10 +10,11 @@
 - **Streaming ONNX export** of DeepFilterNet3 (`models/denoiser_model.onnx`) - the *torchDF* work by grazder,
   https://github.com/grazder/DeepFilterNet (branch `torchDF_main`) - same MIT / Apache-2.0 licence.
 
-## Downloaded by Setup (not stored in this repository)
+## Downloaded by Setup
 
 | Package | Licence |
 |---|---|
+| DeepFilterNet3 voice cleaner model (this repository, `models/`, pinned + fingerprint-checked) | MIT / Apache-2.0 |
 | Python 3.12 embeddable (python.org) | PSF License |
 | numpy | BSD-3-Clause |
 | onnxruntime (Microsoft) | MIT |
