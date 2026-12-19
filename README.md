@@ -34,7 +34,6 @@ OBS or any game as a normal microphone. Everything runs on your PC, on the CPU. 
 | Works in | **Any app** (Discord, OBS, games, Zoom...) | Any app | Any app | Discord only |
 | Tone, de-esser, compressor, pitch, auto-level | **Yes** | No | No | No |
 | Voice meter (your mic and what others hear) | **Yes** | No | No | Input level only |
-| Your voice leaves your PC | **Never** | No | Check Krisp's terms | It's a call - Discord sends it |
 
 Honest downsides: Windows only, and it needs the free VB-CABLE driver once (Setup walks you through it).
 
