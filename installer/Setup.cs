@@ -48,6 +48,9 @@ static class Info
     };
     // what Setup puts in the install folder (Uninstall removes only these)
     public static readonly string[] AppDirs = { "miclab", "models", "launcher", "runtime" };
+    // Windows' .NET 4.8 only has the char[] versions of TrimEnd/Split (a single-char overload compiles here with Mono but
+    // crashes on Windows with MissingMethodException) - always pass a char array.
+    public static readonly char[] Slash = { '\\' };
     public static readonly string[] AppFiles = { "MicLab.exe", "Uninstall.exe", "icon.ico", "LICENSE", "CREDITS.md", "README.md", "GUIDE.md", "GUIDE.ar.md",
         "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll", "MicLab.exe.log" };
 
@@ -92,7 +95,7 @@ static class Info
                 try
                 {
                     string f = p.MainModule.FileName;
-                    if (f.StartsWith(dir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(3000); }
+                    if (f.StartsWith(dir.TrimEnd(Info.Slash) + "\\", StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(3000); }
                 }
                 catch { }
             }
@@ -318,7 +321,7 @@ class SetupForm : DarkForm
         {
             using (var d = new FolderBrowserDialog { Description = "Where should the Mic Lab go? (a folder named \"" + Info.Folder + "\" is made inside)" })
                 if (d.ShowDialog(this) == DialogResult.OK)
-                    folder.Text = d.SelectedPath.TrimEnd('\\').EndsWith(Info.Folder, StringComparison.OrdinalIgnoreCase)
+                    folder.Text = d.SelectedPath.TrimEnd(Info.Slash).EndsWith(Info.Folder, StringComparison.OrdinalIgnoreCase)
                                   ? d.SelectedPath : Path.Combine(d.SelectedPath, Info.Folder);
         };
         Recheck();
@@ -370,14 +373,14 @@ class SetupForm : DarkForm
         try
         {
             var d = new DriveInfo(Path.GetPathRoot(p));
-            space.Text = d.IsReady ? "Free space on " + d.Name.TrimEnd('\\') + "  " + (d.AvailableFreeSpace >> 20) + " MB  (needs about 300 MB)" : "";
+            space.Text = d.IsReady ? "Free space on " + d.Name.TrimEnd(Info.Slash) + "  " + (d.AvailableFreeSpace >> 20) + " MB  (needs about 300 MB)" : "";
         }
         catch { space.Text = ""; }
     }
 
     bool CheckFolder()
     {
-        string p = folder.Text.Trim().TrimEnd('\\');
+        string p = folder.Text.Trim().TrimEnd(Info.Slash);
         bool blocking;
         var probs = Problems(p, out blocking);
         if (blocking) { MessageBox.Show(this, string.Join("\n", probs.ToArray()), Info.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning); return false; }
@@ -436,7 +439,7 @@ class SetupForm : DarkForm
             Info.StopRunning(dir);
 
             Step("Copying the Mic Lab", 5);
-            if (!string.Equals(Path.GetFullPath(src).TrimEnd('\\'), Path.GetFullPath(dir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(Path.GetFullPath(src).TrimEnd(Info.Slash), Path.GetFullPath(dir).TrimEnd(Info.Slash), StringComparison.OrdinalIgnoreCase))
             {
                 foreach (var d in new[] { "miclab", "models", "launcher" }) CopyDir(Path.Combine(src, d), Path.Combine(dir, d));
                 foreach (var f in new[] { "icon.ico", "LICENSE", "CREDITS.md", "README.md", "GUIDE.md", "GUIDE.ar.md" })
@@ -463,7 +466,7 @@ class SetupForm : DarkForm
             foreach (var w in Info.Wheels)
             {
                 int a = 25 + i * 45 / Info.Wheels.Length, b = 25 + (i + 1) * 45 / Info.Wheels.Length; i++;
-                Step("Package " + i + " of " + Info.Wheels.Length + ": " + w[0].Split('-')[0], a);
+                Step("Package " + i + " of " + Info.Wheels.Length + ": " + w[0].Split(new[] { '-' })[0], a);
                 if (have.Contains(w[0])) { Log("   already here"); continue; }
                 string f = Path.Combine(dl, w[0]);
                 if (!File.Exists(f) || Sha256(f) != w[2]) Download(w[1], f, a, b);
@@ -608,7 +611,7 @@ class SetupForm : DarkForm
     {
         string output;
         int code = Run(Path.Combine(py, "python.exe"), "\"" + Path.Combine(dir, @"miclab\selftest.py") + "\"", dir, out output);
-        foreach (var l in output.Replace("\r", "").Split('\n')) if (l.Trim().Length > 0) Log(l);
+        foreach (var l in output.Replace("\r", "").Split(new[] { '\n' })) if (l.Trim().Length > 0) Log(l);
         return code;
     }
 
@@ -670,7 +673,7 @@ class SetupForm : DarkForm
 
     static void Unzip(string zip, string to)
     {
-        string root = Path.GetFullPath(to).TrimEnd('\\') + "\\";
+        string root = Path.GetFullPath(to).TrimEnd(Info.Slash) + "\\";
         using (var z = ZipFile.OpenRead(zip))
             foreach (var e in z.Entries)
             {

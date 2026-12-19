@@ -373,6 +373,15 @@ class TestRelease(unittest.TestCase):
         self.assertIn('PyVer = "3.12', cs)
         self.assertIn("python312._pth", cs)
 
+    def test_setup_only_uses_dotnet48_methods(self):
+        """Setup.exe is built with Mono here but runs on Windows' .NET 4.8, which has no single-char TrimEnd/TrimStart/
+        Split/Contains/StartsWith/EndsWith overloads (that was a MissingMethodException crash on the Folder page)."""
+        import re
+        for f in ("installer/Setup.cs", "launcher/MicLabWindow.cs"):
+            src = open(os.path.join(ROOT, f), encoding="utf-8").read()
+            bad = re.findall(r"\.(?:TrimEnd|TrimStart|Trim|Split|Contains|StartsWith|EndsWith|IndexOf)\('(?:[^'\\]|\\.)'\s*[,)]", src)
+            self.assertEqual(bad, [], f)
+
     def test_window_and_app_agree_on_the_port(self):
         import re
         py = open(os.path.join(ROOT, "miclab", "app.py"), encoding="utf-8").read()

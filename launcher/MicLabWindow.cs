@@ -119,7 +119,7 @@ class MicLabWindow : Form
     {
         try
         {
-            var p = File.ReadAllText(stateFile).Split(',');
+            var p = File.ReadAllText(stateFile).Split(new[] { ',' });
             var r = new Rectangle(int.Parse(p[0]), int.Parse(p[1]), int.Parse(p[2]), int.Parse(p[3]));
             if (Screen.FromRectangle(r).WorkingArea.IntersectsWith(r)) { StartPosition = FormStartPosition.Manual; Bounds = r; }
             if (p.Length > 4 && p[4] == "top") TopMost = true;
