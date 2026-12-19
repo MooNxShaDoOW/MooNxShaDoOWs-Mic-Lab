@@ -1,0 +1,342 @@
+"""Tests for MooNxShaDoOW's Mic Lab.  Run:  python -m unittest discover -s tests"""
+import json
+import os
+import sys
+import threading
+import time
+import unittest
+import urllib.request
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(HERE, "fake_sd"))
+sys.path.insert(0, ROOT)
+
+import sounddevice as fake            # noqa: E402  (the fake one)
+from miclab import dsp, audio          # noqa: E402
+
+MODEL = os.path.join(ROOT, "models", "denoiser_model.onnx")
+SR, B = dsp.SR, dsp.BLOCK
+
+
+def run(chain_or_obj, x, fn="process"):
+    f = getattr(chain_or_obj, fn)
+    return np.concatenate([f(x[i:i + B]) for i in range(0, len(x) - B + 1, B)])
+
+
+def run_amt(obj, x, amount):
+    return np.concatenate([obj.process(x[i:i + B], amount) for i in range(0, len(x) - B + 1, B)])
+
+
+def level(x):
+    return 20 * np.log10(np.sqrt(np.mean(np.square(x))) + 1e-12)
+
+
+class TestCleaner(unittest.TestCase):
+    def test_removes_noise_keeps_voice(self):
+        rng = np.random.default_rng(0)
+        voice = 0.3 * fake.speechlike(6, seed=2)
+        voice[: SR * 2] = 0                                          # first 2 s: only the fan
+        noise = np.convolve(rng.standard_normal(len(voice)), np.ones(8) / 8, "same") * 0.02
+        x = (voice + noise).astype(np.float32)
+        c = dsp.Cleaner(MODEL)
+        y = np.concatenate([c.process(x[i:i + B], 1.0) for i in range(0, len(x) - B + 1, B)])
+        d = dsp.Cleaner.DELAY
+        before, after = level(x[SR // 2:SR * 2]), level(y[SR // 2 + d:SR * 2 + d])
+        self.assertGreater(before - after, 15, "should remove 15+ dB of fan noise")
+        v_in = level(voice[SR * 3:SR * 5])
+        v_out = level(y[SR * 3 + d:SR * 5 + d])
+        self.assertLess(abs(v_in - v_out), 4, "should keep the voice's level (%.1f vs %.1f dB)" % (v_in, v_out))
+
+    def test_strength_zero_is_untouched(self):
+        c = dsp.Cleaner(MODEL)
+        x = (np.random.default_rng(1).standard_normal(SR) * .05).astype(np.float32)
+        y = np.concatenate([c.process(x[i:i + B], 0.0) for i in range(0, SR - B + 1, B)])
+        d = dsp.Cleaner.DELAY
+        np.testing.assert_allclose(y[d:], x[:len(y) - d], atol=1e-6)
+
+
+class TestTone(unittest.TestCase):
+    def test_presets_do_what_they_say(self):
+        x = (np.random.default_rng(2).standard_normal(SR * 3) * .1).astype(np.float32)
+        for name, (bass, mud, clar, air) in dsp.TONES.items():
+            if name == "phone":
+                continue
+            t = dsp.Tone()
+            t.set(80, bass, mud, clar, air)
+            y = run(t, x)
+            X, Y = np.abs(np.fft.rfft(x[SR:len(y)])) ** 2, np.abs(np.fft.rfft(y[SR:])) ** 2
+            f = np.fft.rfftfreq(len(y) - SR, 1 / SR)
+            want = dsp.Tone.response(np.array([300., 3500.]), 80, bass, mud, clar, air)
+            for fc, w in zip((300, 3500), want):
+                m = (f > fc * .9) & (f < fc * 1.1)
+                got = 10 * np.log10(Y[m].sum() / X[m].sum())
+                self.assertAlmostEqual(got, 20 * np.log10(w), delta=0.8, msg="%s @ %d Hz" % (name, fc))
+
+    def test_flat_is_bypass(self):
+        t = dsp.Tone()
+        t.set(0)
+        x = np.random.default_rng(3).standard_normal(B).astype(np.float32)
+        np.testing.assert_array_equal(t.process(x), x)
+
+
+class TestPitch(unittest.TestCase):
+    def test_semitones(self):
+        for st in (-7, -3, 4, 12):
+            p = dsp.Pitch()
+            p.semis = st
+            s = (0.5 * np.sin(2 * np.pi * 200 * np.arange(SR * 2) / SR)).astype(np.float32)
+            o = run(p, s)[SR // 2:]
+            F = np.abs(np.fft.rfft(o * np.hanning(len(o))))
+            got = np.fft.rfftfreq(len(o), 1 / SR)[F.argmax()]
+            self.assertAlmostEqual(got, 200 * 2 ** (st / 12), delta=2.0, msg="%+d semitones" % st)
+
+    def test_off_adds_no_delay(self):
+        p = dsp.Pitch()
+        x = np.random.default_rng(4).standard_normal(B).astype(np.float32)
+        np.testing.assert_array_equal(p.process(x), x)
+
+
+class TestChain(unittest.TestCase):
+    def test_never_clips_and_mute_is_silent(self):
+        c = dsp.Chain(MODEL)
+        c.apply(input_gain=24, output_gain=12)
+        x = np.clip(np.random.default_rng(5).standard_normal(SR * 2) * .8, -1, 1).astype(np.float32)
+        y = run(c, x)
+        self.assertLessEqual(float(np.max(np.abs(y))), dsp.undb(-1.0) + 1e-4)
+        self.assertGreater(c.stats["clips"], 0, "clips on the way in are counted for the warning")
+        c.apply(mute=True)
+        y = run(c, x[:SR])
+        self.assertLess(float(np.max(np.abs(y[B:]))), 1e-6)
+
+    def test_auto_level_evens_loud_and_quiet(self):
+        sys.path.insert(0, os.path.join(HERE, "fake_sd"))
+        v = fake.voice_and_noise(8, seed=3)
+        loud, quiet = [], []
+        for gain, out in ((0.9, loud), (0.12, quiet)):
+            c = dsp.Chain(MODEL)
+            y = run(c, v * gain)
+            out.append(level(y[SR * 4:][np.abs(y[SR * 4:]) > 1e-3]))
+        self.assertLess(abs(loud[0] - quiet[0]), 8, "17.5 dB apart in, under 8 dB apart out")
+
+    def test_quiet_and_loud_mics_both_come_through(self):
+        """The cleaner alone mutes voices below about -45 dB - the pre-boost must keep quiet mics alive,
+        and must never turn a loud mic down."""
+        v = fake.voice_and_noise(8, seed=3)
+        for gain in (0.05, 0.12, 2.5):
+            c = dsp.Chain(MODEL)
+            y = run(c, np.clip(v * gain, -1, 1))
+            self.assertGreater(level(y[SR * 4:]), -30, "mic at x%.2f went (almost) silent" % gain)
+            self.assertGreaterEqual(c.pre_db, 0.0)
+
+    def test_speed(self):
+        c = dsp.Chain(MODEL)
+        c.apply(tone="radio", pitch=-3)
+        x = (np.random.default_rng(6).standard_normal(SR) * .1).astype(np.float32)
+        t = time.perf_counter()
+        run(c, x)
+        ms = (time.perf_counter() - t) / (SR // B) * 1000
+        self.assertLess(ms, 6.0, "must stay well inside the 10.7 ms per block")
+
+
+class TestMicQuality(unittest.TestCase):
+    def test_gate_closes_between_words(self):
+        noise = (np.random.default_rng(7).standard_normal(SR * 2) * 0.002).astype(np.float32)   # -54 dB room
+        g = dsp.Gate()
+        self.assertLess(level(run_amt(g, noise, 0.5)[SR:]), level(noise) - 20)
+        g = dsp.Gate()
+        np.testing.assert_array_equal(run_amt(g, noise, 0.0), noise[:len(run_amt(dsp.Gate(), noise, 0.0))])
+
+    def test_compressor_evens_out_sentences(self):
+        v = 0.3 * fake.speechlike(8, seed=5).astype(np.float32)
+        z = (v * np.repeat(np.tile([1.0, 0.3], 4), SR)[:len(v)]).astype(np.float32)
+        y = run_amt(dsp.Compressor(), z, 0.5)
+        gap_in = level(z[4 * SR:5 * SR]) - level(z[5 * SR:6 * SR])
+        gap_out = level(y[4 * SR:5 * SR]) - level(y[5 * SR:6 * SR])
+        self.assertLess(gap_out, gap_in - 4)
+
+    def test_deesser_only_touches_sharp_s(self):
+        rng = np.random.default_rng(0)
+        v = 0.3 * fake.speechlike(4, seed=5).astype(np.float32)
+        x, n = v.copy(), int(0.12 * SR)
+        hp = lambda a: np.fft.irfft(np.fft.rfft(a) * (np.fft.rfftfreq(len(a), 1 / SR) > 5000), len(a))
+        for t0 in (0.5, 1.5, 2.5, 3.3):
+            i = int(t0 * SR)
+            h = hp(rng.standard_normal(n))
+            x[i:i + n] += (0.2 * h / np.max(np.abs(h))).astype(np.float32)
+        y = run_amt(dsp.DeEsser(), x, 0.6)[dsp.DeEsser.D:]
+        i, j = int(1.5 * SR), int(1.8 * SR)
+        self.assertLess(level(hp(y[i:i + n])), level(hp(x[i:i + n])) - 4, "the 's' band goes down")
+        np.testing.assert_allclose(y[j:j + SR // 2], x[j:j + SR // 2], atol=1e-5, err_msg="plain voice untouched")
+
+    def test_warmth_adds_harmonics_keeps_level(self):
+        x = (0.03 * np.sin(2 * np.pi * 200 * np.arange(SR) / SR)).astype(np.float32)
+        y = run_amt(dsp.Warmth(), x, 0.35)[SR // 2:]
+        F = np.abs(np.fft.rfft(y * np.hanning(len(y))))
+        f = np.fft.rfftfreq(len(y), 1 / SR)
+        h3 = 20 * np.log10(F[np.argmin(abs(f - 600))] / F[np.argmin(abs(f - 200))])
+        self.assertGreater(h3, -50, "audible harmonics")
+        self.assertLess(h3, -25, "but tasteful, not distortion")
+        self.assertLess(abs(level(y) - level(x[SR // 2:])), 1.0)
+
+    def test_studio_sound(self):
+        for k, v in dsp.STUDIO.items():
+            self.assertIn(k, dsp.DEFAULTS)
+        self.assertIn(dsp.STUDIO["tone"], dsp.TONES)
+        c = dsp.Chain(MODEL)
+        c.apply(**dsp.STUDIO)
+        v = fake.voice_and_noise(5, seed=4)
+        t = time.perf_counter()
+        y = run(c, v)
+        self.assertLess((time.perf_counter() - t) / (len(v) // B) * 1000, 6.0)
+        self.assertTrue(np.all(np.isfinite(y)))
+        self.assertLessEqual(float(np.max(np.abs(y))), dsp.undb(-1.0) + 1e-4)
+        self.assertGreater(level(y[SR * 3:]), -30)
+
+
+class TestFifo(unittest.TestCase):
+    def test_clock_drift_stays_bounded(self):
+        f = audio.Fifo()
+        for i in range(500):                         # writer 2% faster than the reader
+            f.write(np.ones(B, np.float32))
+            if i % 50 != 0:
+                f.read(B)
+        self.assertLessEqual(len(f.buf), f.max)
+
+
+class TestApp(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import miclab.app as A
+        A.DATA = os.path.join(HERE, "_user_test")
+        os.makedirs(A.DATA, exist_ok=True)
+        A.SETTINGS = os.path.join(A.DATA, "settings.json")
+        A.PORT_FILE = os.path.join(A.DATA, "port.txt")
+        A.LOG = os.path.join(A.DATA, "log.txt")
+        A.PORT = 18790
+        A.autostart_get = lambda: False
+        cls.autostart_calls = []
+        A.autostart_set = lambda on: cls.autostart_calls.append(on)
+        cls.A = A
+        cls.app = A.App()
+        cls.srv, cls.port = A.make_server(cls.app)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.app.start_audio()
+        time.sleep(1.5)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.app.shutdown()
+        cls.srv.shutdown()
+        import shutil
+        shutil.rmtree(os.path.join(HERE, "_user_test"), ignore_errors=True)
+
+    def post(self, path, body, header=True):
+        h = {"Content-Type": "application/json"}
+        if header:
+            h["X-Mic-Lab"] = "1"
+        r = urllib.request.Request("http://127.0.0.1:%d%s" % (self.port, path), data=json.dumps(body).encode(), headers=h)
+        return json.loads(urllib.request.urlopen(r).read())
+
+    def test_finds_devices(self):
+        st = self.app.state()
+        self.assertTrue(st["cable_found"])
+        self.assertTrue(st["status"]["running"])
+        self.assertIn("CABLE Input", st["status"]["cable"])
+        self.assertNotIn("CABLE Output (VB-Audio Virtual Cable)", st["mics"], "the virtual mic must never be our input")
+
+    def test_never_picks_another_apps_virtual_mic_by_itself(self):
+        nv = [i for i, d in enumerate(fake._dev) if d["name"] == "Microphone (NVIDIA Broadcast)"][0]
+        old, fake.DEFAULT_IN = fake.DEFAULT_IN, nv           # Windows' default mic = NVIDIA Broadcast
+        mic = self.app.settings.get("mic")
+        self.app.settings["mic"] = ""
+        try:
+            st = self.app.start_audio()
+            self.assertEqual(st["input"], "Microphone (Realtek)")
+        finally:
+            fake.DEFAULT_IN = old
+            self.app.settings["mic"] = mic
+            self.app.start_audio()
+
+    def test_other_sites_cant_change_settings(self):
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("/api/set", {"mute": True}, header=False)
+
+    def test_settings_are_kept_in_range(self):
+        st = self.post("/api/set", {"pitch": 99, "strength": -3, "bass": "4", "tone": "nonsense"})
+        s = st["settings"]
+        self.assertEqual((s["pitch"], s["strength"], s["bass"]), (12.0, 0.0, 4.0))
+        self.assertIn(s["tone"], dsp.TONES)
+        self.post("/api/set", {"pitch": 0, "strength": 0.9, "bass": 0})
+
+    def test_first_run_turns_on_start_with_windows(self):
+        self.assertEqual(self.autostart_calls[:1], [True])
+        self.assertTrue(self.app.settings.get("autostart_init"))
+
+    def test_accents_like_the_beat_lab(self):
+        st = self.post("/api/set", {"accent": "sunset"})
+        self.assertEqual(st["settings"]["accent"], "sunset")
+        st = self.post("/api/set", {"accent": "<b>"})
+        self.assertEqual(st["settings"]["accent"], "sunset")
+        self.post("/api/set", {"accent": "default"})
+
+    def test_studio_button_values_are_accepted(self):
+        st = self.post("/api/set", dict(self.app.state()["studio"]))
+        for k, v in dsp.STUDIO.items():
+            self.assertEqual(st["settings"][k], v, k)
+        self.post("/api/set", {k: dsp.DEFAULTS[k] for k in dsp.STUDIO})
+
+    def test_watchdog_notices_a_dead_mic(self):
+        self.assertTrue(self.app.engine.healthy())
+        self.app.engine.last_in -= 10            # as if the headset got unplugged 10 s ago
+        self.assertFalse(self.app.engine.healthy())
+        self.app.start_audio(rescan=True)         # what the watchdog does
+        time.sleep(0.5)
+        self.assertTrue(self.app.engine.healthy())
+
+    def test_sound_reaches_the_virtual_mic(self):
+        time.sleep(1.5)                                # (other tests restart the audio)
+        rec = fake.RECORD.get("CABLE Input (VB-Audio Virtual Cable)", [])
+        y = np.concatenate(rec[-100:]) if rec else np.zeros(1)
+        self.assertGreater(float(np.max(np.abs(y))), 0.01)
+
+
+class TestRelease(unittest.TestCase):
+    def test_bat_rules(self):
+        for f in ("installer/build.bat",):
+            raw = open(os.path.join(ROOT, f), "rb").read()
+            self.assertTrue(all(b < 128 for b in raw), f + " must be plain ASCII")
+            self.assertNotIn(b"\n", raw.replace(b"\r\n", b""), f + " must use CRLF")
+            self.assertFalse(b"powershell" in raw.lower(), f + " must not use PowerShell")
+
+    def test_setup_has_everything_it_copies(self):
+        for f in ("miclab/app.py", "miclab/selftest.py", "miclab/ui/index.html", "models/denoiser_model.onnx",
+                  "launcher/MicLabWindow.cs", "icon.ico", "LICENSE", "CREDITS.md", "README.md", "GUIDE.md", "GUIDE.ar.md", "Setup.exe"):
+            self.assertTrue(os.path.exists(os.path.join(ROOT, f)), f)
+
+    def test_setup_downloads_are_pinned(self):
+        import re
+        cs = open(os.path.join(ROOT, "installer", "Setup.cs"), encoding="utf-8").read()
+        wheels = re.findall(r'new\[\] \{ "([^"]+\.whl)", "(https://files\.pythonhosted\.org/[^"]+)", "([0-9a-f]{64})" \}', cs)
+        self.assertEqual(len(wheels), 7)
+        for name, url, _ in wheels:
+            self.assertTrue(url.endswith("/" + name), name)
+        names = {w[0].split("-")[0] for w in wheels}
+        self.assertEqual(names, {"cffi", "numpy", "onnxruntime", "pillow", "pystray", "six", "sounddevice"})
+        self.assertIn('PyVer = "3.12', cs)
+        self.assertIn("python312._pth", cs)
+
+    def test_window_and_app_agree_on_the_port(self):
+        import re
+        py = open(os.path.join(ROOT, "miclab", "app.py"), encoding="utf-8").read()
+        port = int(re.search(r"^PORT = (\d+)", py, re.M).group(1))
+        cs = open(os.path.join(ROOT, "launcher", "MicLabWindow.cs"), encoding="utf-8").read()
+        self.assertIn("Port = %d;" % port, cs)
+        self.assertIn("Up(%d)" % port, cs)
+        self.assertIn('"X-Mic-Lab", "1"', cs)
+
+
+if __name__ == "__main__":
+    unittest.main()

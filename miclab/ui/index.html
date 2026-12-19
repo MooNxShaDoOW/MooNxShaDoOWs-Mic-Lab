@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MooNxShaDoOW's Mic Lab</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-accent="default">
+<div class="orb o1"></div><div class="orb o2"></div>
+<!-- the window's own title bar (only inside MicLab.exe, like the Beat Lab) -->
+<header class="tbar" id="tbar">
+  <div class="tb-brand" title="MooNxShaDoOW's Mic Lab"><img src="icon.png" alt=""><span class="tb-who">MooNxShaDoOW's</span><b>Mic Lab</b></div>
+  <div class="tb-mid"><span id="tb-live" class="tb-chip"><s class="tb-dot"></s><span id="tb-live-t">…</span></span></div>
+  <div class="tb-ctl">
+    <button id="tb-lang" class="tb-txt" title="العربية / English">ع</button>
+    <button id="tb-pin" title="Keep on top"><svg viewBox="0 0 24 24"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg></button>
+    <span class="tb-sep"></span>
+    <button id="tb-min" title="Minimise"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+    <button id="tb-close" class="close" title="Close (the Mic Lab keeps running next to the clock)"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+  </div>
+</header>
+<header class="top">
+  <img src="icon.png" class="logo" alt="">
+  <div class="ttl">
+    <div class="brand">MooNxShaDoOW's</div>
+    <div class="name" data-t="Mic Lab">Mic Lab</div>
+  </div>
+  <span id="live" class="pill"><i></i><b>…</b></span>
+  <button id="lang" class="ghost sm" title="العربية / English">ع</button>
+</header>
+
+<main>
+  <!-- one-time: the virtual mic -->
+  <section id="cable" class="card warn hidden">
+    <h2 data-t="One-time step: the virtual mic">One-time step: the virtual mic</h2>
+    <p data-t="cable_why">Discord, OBS and games hear the Mic Lab through a free virtual mic called VB-CABLE. Install it once:</p>
+    <ol>
+      <li data-t="cable_1">Click <b>Get VB-CABLE</b> and download the zip from its official page.</li>
+      <li data-t="cable_2">Extract it, right-click <b>VBCABLE_Setup_x64</b> → Run as administrator → Install Driver.</li>
+      <li data-t="cable_3">Restart your PC, then open the Mic Lab again.</li>
+    </ol>
+    <div class="row">
+      <button id="getcable" class="primary" data-t="Get VB-CABLE">Get VB-CABLE</button>
+      <button id="rescan" class="ghost" data-t="Check again">Check again</button>
+    </div>
+  </section>
+
+  <section id="nomic" class="card warn hidden">
+    <h2 data-t="No microphone found">Can't hear a microphone</h2>
+    <p id="nomic_txt" data-t="nomic_txt">Plug in a mic, and make sure Windows lets apps use it: Settings → Privacy &amp; security → Microphone → turn on <b>Let desktop apps access your microphone</b>. Then press Check again.</p>
+    <button class="ghost rescan2" data-t="Check again">Check again</button>
+  </section>
+
+  <!-- meters -->
+  <section class="card meters">
+    <div class="mrow">
+      <span class="mlabel" data-t="Your mic">Your mic</span>
+      <div class="meter"><div id="m_in" class="bar"></div><div id="p_in" class="peak"></div><i class="z1"></i><i class="z2"></i></div>
+      <span id="v_in" class="mval">-∞</span>
+    </div>
+    <div class="mrow">
+      <span class="mlabel" data-t="Others hear">Others hear</span>
+      <div class="meter"><div id="m_out" class="bar out"></div><div id="p_out" class="peak"></div><i class="z1"></i><i class="z2"></i></div>
+      <span id="v_out" class="mval">-∞</span>
+    </div>
+    <div class="hints">
+      <span id="voice" class="dot" data-t="Voice">Voice</span>
+      <span id="hint" class="hint"></span>
+      <span id="removed" class="muted"></span>
+    </div>
+    <button id="mute" class="mute" data-t="Mute">Mute</button>
+  </section>
+
+  <!-- one click high-end -->
+  <button id="studio" class="studio">
+    <span class="st-ic">✦</span>
+    <span class="st-tx"><b data-t="Studio sound">Studio sound</b><small data-t="studio_sub">One click: a high-end vocal chain - clean, warm, clear, even</small></span>
+    <span id="studio_on" class="st-on" data-t="On">On</span>
+  </button>
+
+  <!-- cleaner -->
+  <section class="card">
+    <div class="head">
+      <h2 data-t="Voice cleaner">Voice cleaner</h2>
+      <label class="sw"><input type="checkbox" id="clean_on"><span></span></label>
+    </div>
+    <p class="sub" data-t="clean_sub">Removes keyboard, fans, AC, street and room noise - keeps your voice.</p>
+    <div class="slider">
+      <span class="end" data-t="Light">Light</span>
+      <input type="range" id="strength" min="0" max="1" step="0.01">
+      <span class="end" data-t="Strong">Strong</span>
+      <output id="o_strength"></output>
+    </div>
+  </section>
+
+  <!-- tone -->
+  <section class="card">
+    <div class="head">
+      <h2 data-t="Voice tone">Voice tone</h2>
+      <button id="tone_reset" class="ghost sm" data-t="Reset">Reset</button>
+    </div>
+    <div id="tones" class="chips"></div>
+    <div class="slider"><span class="lbl" data-t="Bass">Bass</span><input type="range" id="bass" min="-9" max="9" step="0.5"><output id="o_bass"></output></div>
+    <div class="slider"><span class="lbl" data-t="Clarity">Clarity</span><input type="range" id="clarity" min="-9" max="9" step="0.5"><output id="o_clarity"></output></div>
+    <div class="slider"><span class="lbl" data-t="Air">Air</span><input type="range" id="air" min="-9" max="9" step="0.5"><output id="o_air"></output></div>
+    <label class="check"><input type="checkbox" id="low_cut"> <span data-t="low_cut">Remove rumble (below 80 Hz - desk bumps, traffic)</span></label>
+  </section>
+
+  <!-- mic quality (Voicemeeter-style) -->
+  <section class="card">
+    <div class="head">
+      <h2 data-t="Mic quality">Mic quality</h2>
+      <button id="q_reset" class="ghost sm" data-t="Reset">Reset</button>
+    </div>
+    <div class="slider"><span class="lbl" data-t="Gate">Gate</span><input type="range" id="gate" min="0" max="1" step="0.01"><output id="o_gate"></output></div>
+    <div class="slider"><span class="lbl" data-t="Compressor">Compressor</span><input type="range" id="compressor" min="0" max="1" step="0.01"><output id="o_compressor"></output></div>
+    <div class="slider"><span class="lbl" data-t="De-esser">De-esser</span><input type="range" id="deess" min="0" max="1" step="0.01"><output id="o_deess"></output></div>
+    <div class="slider"><span class="lbl" data-t="Warmth">Warmth</span><input type="range" id="warmth" min="0" max="1" step="0.01"><output id="o_warmth"></output></div>
+    <div class="acts">
+      <span id="a_gate" class="act" data-t="gate open">gate open</span>
+      <span id="a_comp" class="act"></span>
+      <span id="a_deess" class="act"></span>
+    </div>
+    <p class="sub" data-t="q_sub">Gate closes the mic between words · Compressor evens out each sentence · De-esser softens sharp "s" sounds · Warmth adds tape-style richness.</p>
+  </section>
+
+  <!-- pitch -->
+  <section class="card">
+    <div class="head">
+      <h2 data-t="Pitch">Pitch</h2>
+      <button id="pitch_reset" class="ghost sm" data-t="Normal">Normal</button>
+    </div>
+    <div class="slider">
+      <span class="end" data-t="Deeper">Deeper</span>
+      <input type="range" id="pitch" min="-12" max="12" step="0.5">
+      <span class="end" data-t="Higher">Higher</span>
+      <output id="o_pitch"></output>
+    </div>
+    <p class="sub" data-t="pitch_sub">Keeps your voice's character - deeper sounds like a deeper voice, not a slowed-down tape.</p>
+  </section>
+
+  <!-- level -->
+  <section class="card">
+    <div class="head">
+      <h2 data-t="Level">Level</h2>
+    </div>
+    <label class="check"><input type="checkbox" id="auto_level"> <span data-t="auto_level">Auto-level - same loudness whether you whisper or shout</span></label>
+    <div class="slider"><span class="lbl" data-t="Mic boost">Mic boost</span><input type="range" id="input_gain" min="-12" max="24" step="0.5"><output id="o_input_gain"></output></div>
+    <div class="slider"><span class="lbl" data-t="Volume">Volume</span><input type="range" id="output_gain" min="-12" max="12" step="0.5"><output id="o_output_gain"></output></div>
+  </section>
+
+  <!-- monitor -->
+  <section class="card">
+    <div class="head">
+      <h2 data-t="Hear yourself">Hear yourself</h2>
+      <label class="sw"><input type="checkbox" id="monitor"><span></span></label>
+    </div>
+    <p class="sub" data-t="mon_sub">Listen to the cleaned mic live. Use headphones - speakers would echo back into the mic.</p>
+    <div class="slider"><span class="lbl" data-t="Volume">Volume</span><input type="range" id="monitor_volume" min="0" max="1.5" step="0.05"><output id="o_monitor_volume"></output></div>
+    <select id="monitor_device"></select>
+  </section>
+
+  <!-- setup -->
+  <section class="card">
+    <h2 data-t="Setup">Setup</h2>
+    <label class="fld"><span data-t="Microphone">Microphone</span><select id="mic"></select></label>
+    <div id="howto" class="note" data-t="howto">In Discord, OBS or your game, choose <b>CABLE Output</b> as the microphone.</div>
+    <label class="check"><input type="checkbox" id="autostart"> <span data-t="autostart">Start with Windows (in the tray, next to the clock)</span></label>
+    <div class="fld"><span data-t="Accent">Accent</span><div id="accents" class="accents"></div></div>
+    <div class="row">
+      <button id="soundset" class="ghost" data-t="Windows sound settings">Windows sound settings</button>
+      <button class="ghost rescan2" data-t="Check again">Check again</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span id="foot"></span>
+  <span class="tip" data-t="tip">Double-click a slider to reset it · Ctrl+M mutes</span>
+  <button id="quit" class="ghost sm" data-t="Quit">Quit</button>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

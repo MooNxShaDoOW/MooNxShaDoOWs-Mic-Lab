@@ -1,0 +1,118 @@
+# MooNxShaDoOW's Mic Lab - How-to Guide
+
+**English** | [العربية](GUIDE.ar.md)
+
+A step-by-step guide, from download to a great-sounding mic in Discord, OBS or your game.
+
+---
+
+## 1. Install (about 3 minutes)
+
+1. Download the Mic Lab ZIP (from the **Releases** page or the green **Code** button → **Download ZIP**).
+2. Right-click the ZIP → **Extract All** → open the extracted folder.
+3. Double-click **`Setup.exe`**.
+   - If Windows shows *"Windows protected your PC"*: click **More info** → **Run anyway**.
+     (This appears for any new program that isn't from a big company - the Mic Lab is open source, you can read
+     every line in this repository.)
+4. Follow the Setup pages:
+   - **Folder** - keep the suggestion (`D:\MooNxShaDoOWs Mic Lab`) or pick your own.
+     Avoid Program Files and OneDrive - Setup warns you if you pick one.
+   - **Shortcuts / Start with Windows** - leave both ticked unless you don't want them.
+   - **Install** - Setup downloads Python and a few small packages (~45 MB), checks each one, and builds the
+     Mic Lab's window. Takes 1-3 minutes depending on your internet.
+5. On the **VB-CABLE** page, click the button to open VB-Audio's official page (see step 2 below).
+6. On the last page, tick **Open now** and click **Finish**.
+
+## 2. One time only: the virtual mic (VB-CABLE)
+
+Discord, OBS and games can't "see" the Mic Lab directly - they hear it through a free virtual cable.
+
+1. On VB-Audio's page, download **VB-CABLE Driver** (free) and extract the ZIP.
+2. Right-click **`VBCABLE_Setup_x64.exe`** → **Run as administrator** → **Install Driver**.
+3. **Restart your PC.**
+
+Already use **Voicemeeter**? Skip this - the Mic Lab finds Voicemeeter and sends to it instead.
+
+## 3. Choose the Mic Lab in your apps
+
+Pick **CABLE Output (VB-Audio Virtual Cable)** as the microphone:
+
+| App | Where |
+|---|---|
+| **Discord** | User Settings → Voice & Video → **Input Device** → *CABLE Output*. Also turn **off** Discord's own *Noise Suppression* (Krisp) and *Automatic Gain Control* - the Mic Lab already does both, better. |
+| **OBS** | Settings → Audio → **Mic/Auxiliary Audio** → *CABLE Output*. Don't add a second noise filter on it. |
+| **Games** (Valorant, CS2, Fortnite…) | In-game audio/voice settings → Input device → *CABLE Output*. If the game has no choice, set it as the Windows default (below). |
+| **Windows default** | Settings → System → Sound → Input → choose *CABLE Output*. |
+| **Zoom / Teams / browser calls** | Microphone settings → *CABLE Output*. |
+
+Your **real** mic (headset, USB mic) stays selected **inside the Mic Lab** only.
+
+## 4. First time in the Mic Lab
+
+1. At the top, choose **your real microphone** (e.g. *HyperX QuadCast S*, *Arctis 7+ Chat*).
+2. Talk normally and watch the **voice meter**:
+   - green "good level" hint = perfect,
+   - "too quiet" → raise **Mic boost** or move closer,
+   - red clip warning → lower **Mic boost**.
+3. Click **Studio sound** - one click for a clean, warm, broadcast-style voice. This is the best starting point.
+4. Optional: turn on **Hear yourself** (with headphones!) to listen to exactly what others hear.
+
+That's it - you can close the window. **The sound keeps running in the tray** (next to the clock).
+
+## 5. What each part does
+
+| Section | What it does | Tips |
+|---|---|---|
+| **Voice cleaner** | AI noise removal - keyboard, fans, AC, street, room noise. | Start at the default. Raise toward **Strong** for loud rooms; lower toward **Light** if your voice sounds thin. |
+| **Voice tone** | Presets: Natural, Warm, Clear, Radio, Podcast, Phone, Studio, Broadcast. Plus **Bass / Clarity / Air** sliders and a rumble filter. | *Studio* or *Broadcast* for streaming; *Warm* for thin mics; *Clear* for muffled headsets. |
+| **Mic quality** | **Gate** (silence between words), **Compressor** (evens your voice), **De-esser** (softens sharp "s"), **Warmth** (rich, tape-style tone). Each shows live what it's doing. | Gate a little if people hear breathing; De-esser up if "s" sounds hiss. |
+| **Pitch** | Deeper or higher voice, ±12 semitones, keeping your voice's character. | -1 to -3 = deeper "radio" voice. Leave at 0 for natural. |
+| **Level** | **Auto-level** keeps the same loudness whispering or shouting; a limiter stops clipping. | Keep it on for gaming. |
+| **Hear yourself** | Plays your cleaned voice in your headphones. Choose the output device. | Use headphones, not speakers (speakers = echo). |
+| **Setup** | Start with Windows, **Get VB-CABLE**, **Check again** (finds new devices), **Windows sound settings**. | Use **Check again** after plugging in a new mic. |
+
+**Handy tricks**
+- **Double-click any slider** to reset it to default.
+- **Ctrl + M** mutes / unmutes the mic.
+- **Pin** (title bar) keeps the window on top while you play.
+- **Accent colours** (bottom) - same 5 as the Beat Lab. The **language** button in the title bar switches English / العربية.
+
+## 6. The tray icon
+
+Right-click the Mic Lab icon next to the clock:
+- **Open Mic Lab** - shows the window
+- **Mute my mic** - silences your mic everywhere
+- **Quit** - stops the Mic Lab completely (your apps then hear nothing on *CABLE Output*)
+
+## 7. Update
+
+Download the new version and run its **`Setup.exe`**. It finds your install, closes the running Mic Lab and keeps
+your settings.
+
+## 8. Uninstall
+
+**Settings → Apps → Installed apps → MooNxShaDoOW's Mic Lab → Uninstall** (or `Uninstall.exe` in its folder).
+Tick **keep my settings** if you might come back. VB-CABLE is separate - remove it from VB-Audio's setup if wanted.
+
+## 9. Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| **Friends hear nothing** | Is the Mic Lab running (tray icon)? Is the app's mic set to **CABLE Output**? Is the Mic Lab muted? |
+| **"One-time step: the virtual mic" card shows** | VB-CABLE isn't installed yet, or your PC wasn't restarted after installing it. |
+| **"Can't hear a microphone"** | Plug your mic in, then click **Check again**. Check Windows Settings → Privacy → Microphone → *Let desktop apps access your microphone* is **On**. |
+| **My voice cuts out** | Lower the **Gate**, lower the **Voice cleaner** strength, or raise **Mic boost**. |
+| **Robotic / watery sound** | Turn off Discord's Noise Suppression (two cleaners fight). Lower the cleaner strength a bit. |
+| **Echo** | Use headphones with *Hear yourself*, or turn *Hear yourself* off. |
+| **Unplugged my headset** | Plug it back in - the Mic Lab finds it again by itself within a few seconds. |
+| **Window won't open** | Run `Setup.exe` again (it repairs the install). |
+| **Still stuck** | Open an issue on GitHub and attach `user\log.txt` from the Mic Lab folder. |
+
+## 10. Privacy
+
+Everything runs **on your PC**. No account, nothing uploaded, no tracking. The window only talks to your own PC
+(`127.0.0.1`).
+
+---
+
+Made by **MooNxShaDoOW** · MIT licence · Voice cleaner: DeepFilterNet3 (MIT / Apache-2.0) · Virtual mic: VB-CABLE by VB-Audio
