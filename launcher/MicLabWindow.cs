@@ -163,15 +163,17 @@ class MicLabWindow : Form
     {
         try { StartBackground(); }
         catch (Exception ex) { MessageBox.Show(ex.Message, Name_, MessageBoxButtons.OK, MessageBoxIcon.Error); Close(); return; }
+        string failed = null;                       // C# 5 (Windows' own compiler): no "await" inside a catch block
         try
         {
             Directory.CreateDirectory(userDir);
             var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(userDir, "webview"));
             await web.EnsureCoreWebView2Async(env);
         }
-        catch (Exception ex)
+        catch (Exception ex) { failed = ex.Message; }
+        if (failed != null)
         {
-            if (MessageBox.Show("This PC is missing the Windows WebView2 component (" + ex.Message + ").\n\nOpen the Mic Lab in your browser instead?",
+            if (MessageBox.Show("This PC is missing the Windows WebView2 component (" + failed + ").\n\nOpen the Mic Lab in your browser instead?",
                                 Name_, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
             {
                 await Task.Run(() => { for (int i = 0; i < 80 && !FindRunning(); i++) Thread.Sleep(250); });

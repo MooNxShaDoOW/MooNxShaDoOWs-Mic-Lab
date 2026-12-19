@@ -427,7 +427,18 @@ class SetupForm : DarkForm
     }
 
     void Ui(Action a) { try { if (!IsDisposed) BeginInvoke(a); } catch { } }
-    void Log(string s) { Ui(() => { logBox.AppendText(s + "\r\n"); }); }
+    readonly System.Text.StringBuilder logText = new System.Text.StringBuilder();
+    void Log(string s) { lock (logText) logText.Append(s + "\r\n"); Ui(() => { logBox.AppendText(s + "\r\n"); }); }
+    void SaveLog()      // user\setup_log.txt - so a problem can be looked at after Setup closes
+    {
+        try
+        {
+            string u = Path.Combine(dir, "user"); Directory.CreateDirectory(u);
+            lock (logText) File.WriteAllText(Path.Combine(u, "setup_log.txt"), Info.Name + " " + Info.Version + " Setup  " +
+                                             DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "\r\n" + logText.ToString());
+        }
+        catch { }
+    }
     void Step(string s, int pct) { Ui(() => { step.Text = s; bar.Value = Math.Max(0, Math.Min(1000, pct * 10)); }); Log("» " + s); }
 
     void Work(bool desk, bool auto)
@@ -544,6 +555,7 @@ class SetupForm : DarkForm
             try { Directory.Delete(dl, true); } catch { }
 
             Step(needCable ? "Done - one more step: the virtual mic" : "Done!", 100);
+            SaveLog();
             installing = false;
             Ui(() => { next.Enabled = true; cancel.Visible = false; });
         }
@@ -552,6 +564,7 @@ class SetupForm : DarkForm
             installing = false;
             Log("");
             Log("Stopped: " + e.Message);
+            SaveLog();
             Ui(() =>
             {
                 step.Text = "Setup stopped - see below"; step.ForeColor = Info.Bad;
@@ -615,6 +628,14 @@ class SetupForm : DarkForm
             int code = Run(csc, args, dir, out output);
             if (code != 0 || !File.Exists(Path.Combine(dir, "MicLab.exe"))) throw new Exception("building the window failed:\r\n" + output);
             Log("   MicLab.exe built");
+            // the plain Edge window (used only when MicLab.exe can't be built) keeps its own browser profile here -
+            // not needed any more, and it can hold a signed-in Edge profile, so remove it
+            string edgeProfile = Path.Combine(dir, @"user\window");
+            if (Directory.Exists(edgeProfile))
+            {
+                try { Directory.Delete(edgeProfile, true); Log("   removed the old Edge window profile"); }
+                catch (Exception e) { Log("   old Edge window profile not removed (" + e.Message + ") - close that window and run Setup again"); }
+            }
             return true;
         }
         catch (Exception e)

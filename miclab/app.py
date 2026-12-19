@@ -123,8 +123,8 @@ def open_window(port):
         prof = os.path.join(DATA, "window")
         try:
             subprocess.Popen([edge, "--app=" + url, "--window-size=470,820", "--user-data-dir=" + prof,
-                              "--no-first-run", "--no-default-browser-check", "--disable-extensions",
-                              "--disable-features=Translate,msEdgeSidebarV2"],
+                              "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
+                              "--disable-features=Translate,msEdgeSidebarV2,msImplicitSignin"],
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             return
         except Exception as e:

@@ -421,6 +421,33 @@ class TestRelease(unittest.TestCase):
             self.assertIn('"%s"' % f, cs)
             self.assertIn(pre + f, names)
 
+    def test_csharp_is_csharp5(self):
+        """Windows' built-in csc only knows C# 5 and Mono's -langversion:5 misses some C# 6 features (an "await" in a
+        catch block slipped through and MicLab.exe silently failed to build). Look for every C# 6+ feature here."""
+        import re
+        for f in ("installer/Setup.cs", "launcher/MicLabWindow.cs"):
+            src = open(os.path.join(ROOT, f), encoding="utf-8").read()
+            code = re.sub(r'@"(?:[^"]|"")*"|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\])\'', '""', src)   # strings out
+            code = re.sub(r"//[^\n]*|/\*.*?\*/", "", code, flags=re.S)                                        # comments out
+            self.assertNotRegex(src, r'\$@?"', f + ": string interpolation $\"...\" is C# 6")
+            self.assertNotRegex(code, r"\?\.[A-Za-z_]|\?\[", f + ": ?. / ?[ is C# 6")
+            self.assertNotRegex(code, r"\bnameof\s*\(", f + ": nameof is C# 6")
+            self.assertNotRegex(code, r"\busing\s+static\b", f + ": using static is C# 6")
+            self.assertNotRegex(code, r"\bcatch\s*\([^)]*\)\s*when\b", f + ": exception filters are C# 6")
+            self.assertNotRegex(code, r"\{\s*get;\s*(?:set;\s*)?\}\s*=", f + ": auto-property initializers are C# 6")
+            self.assertNotRegex(code, r"\b(?:out\s+var|is\s+\w+\s+\w+\s*\)|default\s*[;,)])", f + ": C# 7 syntax")
+            # await inside catch / finally (C# 6): walk the braces of every catch/finally block
+            for m in re.finditer(r"\b(catch|finally)\b[^{;]*\{", code):
+                depth, i = 1, m.end()
+                while depth and i < len(code):
+                    depth += {"{": 1, "}": -1}.get(code[i], 0)
+                    i += 1
+                self.assertNotRegex(code[m.end():i], r"\bawait\b", f + ": 'await' inside a %s block is C# 6" % m.group(1))
+            # expression-bodied members (C# 6):  ...) => expr;  at class level - methods/properties declared with =>
+            for line in code.splitlines():
+                if re.match(r"\s*(?:(?:public|private|protected|internal|static|override|virtual|readonly)\s+)+[\w<>\[\],]+\s+\w+\s*(?:\([^)]*\))?\s*=>", line):
+                    self.fail(f + ": expression-bodied member is C# 6: " + line.strip())
+
     def test_setup_downloads_the_voice_cleaner_pinned(self):
         import re, hashlib
         cs = open(os.path.join(ROOT, "installer", "Setup.cs"), encoding="utf-8").read()
