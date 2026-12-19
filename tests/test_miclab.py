@@ -421,6 +421,10 @@ class TestRelease(unittest.TestCase):
             self.assertIn('"%s"' % f, cs)
             self.assertIn(pre + f, names)
 
+    def test_no_minus_zero_in_the_pills(self):
+        js = open(os.path.join(ROOT, "miclab", "ui", "app.js"), encoding="utf-8").read()
+        self.assertNotIn("-{0}", js, "a minus sign in front of a value shows '-0.0' when nothing is happening")
+
     def test_csharp_is_csharp5(self):
         """Windows' built-in csc only knows C# 5 and Mono's -langversion:5 misses some C# 6 features (an "await" in a
         catch block slipped through and MicLab.exe silently failed to build). Look for every C# 6+ feature here."""

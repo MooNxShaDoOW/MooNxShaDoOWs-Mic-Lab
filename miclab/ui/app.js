@@ -67,14 +67,14 @@ const AR = {
   "Mic quality": "جودة المايك",
   "Gate": "بوابة", "Compressor": "ضاغط", "De-esser": "مخفف السين", "Warmth": "دفا",
   "gate open": "البوابة مفتوحة", "gate closed": "البوابة مسكّرة",
-  "comp": "ضغط {0} ديسيبل", "deess": "السين -{0} ديسيبل",
+  "comp": "ضغط {0} ديسيبل", "deess": "السين {0} ديسيبل",
   "q_sub": "البوابة تسكّر المايك بين الكلام · الضاغط يوازن كل جملة · مخفف السين ينعّم حرف السين الحاد · الدفا يضيف غنى مثل الشريط.",
   "Accent": "لون التطبيق",
   "tip": "دبل كلك على أي شريط يرجّعه · Ctrl+M يكتم",
 };
 const EN = { "removed": "{0} dB of noise removed", "cpu": "CPU {0}%", natural: "Natural", warm: "Warm", clear: "Clear",
   radio: "Radio", podcast: "Podcast", phone: "Phone", studio: "Studio", broadcast: "Broadcast",
-  comp: "comp {0} dB", deess: "s -{0} dB" };
+  comp: "comp {0} dB", deess: "s {0} dB" };
 function T(k, ...a) {
   let s = LANG === "ar" ? (AR[k] ?? EN[k] ?? k) : (EN[k] ?? k);
   a.forEach((v, i) => { s = s.replace("{" + i + "}", v); });
@@ -217,7 +217,7 @@ async function tick() {
       c.textContent = S.settings.compressor > 0.001 ? T("comp", st.comp_db > 0.05 ? (-st.comp_db).toFixed(1) : "0.0") : "";
       c.classList.toggle("hot", st.comp_db > 1);
       const d = $("#a_deess");
-      d.textContent = S.settings.deess > 0.001 ? T("deess", Math.abs(st.deess_db).toFixed(1)) : "";
+      d.textContent = S.settings.deess > 0.001 ? T("deess", st.deess_db > 0.05 ? "-" + Math.abs(st.deess_db).toFixed(1) : "0.0") : "";
       d.classList.toggle("hot", st.deess_db > 1);
     }
     $("#foot").textContent = `v${S ? S.version : ""} · ${T("cpu", m.status.cpu)}`;
