@@ -131,6 +131,35 @@ class TestChain(unittest.TestCase):
             self.assertGreater(level(y[SR * 4:]), -30, "mic at x%.2f went (almost) silent" % gain)
             self.assertGreaterEqual(c.pre_db, 0.0)
 
+    def test_background_voices_stay_in_the_background(self):
+        """While you're quiet, a faint voice in the room / leaking from your headphones must NOT be pulled up to
+        talking level (the boosts follow YOUR voice, not whatever is loudest at the moment)."""
+        near = fake.voice_and_noise(4, seed=3) * 0.5
+        far = fake.voice_and_noise(24, seed=8) * 0.5 * dsp.undb(-40)     # someone 40 dB quieter than you
+        for studio in (False, True):
+            c = dsp.Chain(MODEL)
+            if studio:
+                c.apply(**dsp.STUDIO)
+            y = run(c, np.concatenate([near, far]).astype(np.float32))
+            you = level(y[SR * 2:SR * 4])
+            them = level(y[-SR * 8:])
+            self.assertGreater(you - them, 25, "background voice came up to %.1f dB vs you at %.1f dB" % (them, you))
+
+    def test_room_is_silent_between_sentences(self):
+        """The 'alien hum': what the cleaner leaves in the pauses must not be lifted to talking level."""
+        rng = np.random.default_rng(2)
+        def room(n):
+            f = np.fft.rfft(rng.standard_normal(n)); f /= np.maximum(np.arange(len(f)), 1) ** 0.5
+            p = np.fft.irfft(f, n)
+            return (p / np.sqrt(np.mean(p * p)) * dsp.undb(-62)).astype(np.float32)
+        talk = fake.voice_and_noise(8, seed=3) * 0.3
+        for preset in ({}, dsp.STUDIO):
+            c = dsp.Chain(MODEL)
+            c.apply(**preset)
+            y = run(c, np.concatenate([talk + room(len(talk)), room(SR * 20)]).astype(np.float32))
+            you, pause = level(y[SR * 4:SR * 8]), level(y[-SR * 10:])
+            self.assertGreater(you - pause, 40, "%s: pause %.1f dB vs you %.1f dB" % (preset.get("tone", "defaults"), pause, you))
+
     def test_speed(self):
         c = dsp.Chain(MODEL)
         c.apply(tone="radio", pitch=-3)
@@ -144,8 +173,9 @@ class TestChain(unittest.TestCase):
 class TestMicQuality(unittest.TestCase):
     def test_gate_closes_between_words(self):
         noise = (np.random.default_rng(7).standard_normal(SR * 2) * 0.002).astype(np.float32)   # -54 dB room
-        g = dsp.Gate()
-        self.assertLess(level(run_amt(g, noise, 0.5)[SR:]), level(noise) - 20)
+        g = dsp.Gate()      # you talk at about -20 dB; the room is 34 dB under that
+        y = np.concatenate([g.process(noise[i:i + B], 0.6, -20.0) for i in range(0, len(noise) - B + 1, B)])
+        self.assertLess(level(y[SR:]), level(noise) - 20)
         g = dsp.Gate()
         np.testing.assert_array_equal(run_amt(g, noise, 0.0), noise[:len(run_amt(dsp.Gate(), noise, 0.0))])
 
@@ -274,6 +304,21 @@ class TestApp(unittest.TestCase):
     def test_first_run_turns_on_start_with_windows(self):
         self.assertEqual(self.autostart_calls[:1], [True])
         self.assertTrue(self.app.settings.get("autostart_init"))
+
+    def test_old_gate_setting_is_replaced(self):
+        import tempfile
+        A, keep = self.A, self.A.SETTINGS
+        with tempfile.TemporaryDirectory() as d:
+            A.SETTINGS = os.path.join(d, "settings.json")
+            try:
+                with open(A.SETTINGS, "w", encoding="utf-8") as f:
+                    json.dump({"gate": 0.15, "bass": 2.0}, f)
+                s = A.load_settings()
+            finally:
+                A.SETTINGS = keep
+        self.assertEqual(s["gate"], dsp.DEFAULTS["gate"])
+        self.assertEqual(s["bass"], 2.0)
+        self.assertEqual(s["version"], A.SETTINGS_VERSION)
 
     def test_accents_like_the_beat_lab(self):
         st = self.post("/api/set", {"accent": "sunset"})

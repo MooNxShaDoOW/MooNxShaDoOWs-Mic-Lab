@@ -91,7 +91,7 @@ TONES = {
 
 # One click "Studio sound": a whole broadcast-style vocal chain
 STUDIO = {"tone": "studio", "clean_on": True, "strength": 0.9, "low_cut": True, "bass": 0.0, "clarity": 0.0,
-          "air": 0.0, "compressor": 0.4, "deess": 0.45, "warmth": 0.35, "gate": 0.15, "auto_level": True}
+          "air": 0.0, "compressor": 0.4, "deess": 0.45, "warmth": 0.35, "gate": 0.6, "auto_level": True}
 
 
 def _biquad_mag(kind, f0, gain_db, q, freqs):
@@ -261,20 +261,25 @@ class Pitch:
 # --------------------------------------------------------------------------- mic quality: gate, compressor, de-esser
 class Gate:
     """Closes the mic between words (for whatever the cleaner leaves, or when the cleaner is off).
-    amount 0..1 -> opens above -70 .. -35 dB. Opens instantly, closes after 150 ms, never fully (-30 dB floor)."""
+    Works relative to how loud YOU talk (like the compressor), so it behaves the same on any mic and after any boost:
+    amount 0..1 -> opens 40 .. 10 dB below your talking level. Opens instantly, stays open 250 ms after the last
+    sound (so word endings aren't cut), then closes to a -30 dB floor (never a hard on/off click)."""
 
     def __init__(self):
         self.g = 1.0
         self.hold = 0
+        self.above = 0
 
-    def process(self, x, amount):
+    def process(self, x, amount, talk_db=-30.0):
         if amount <= 0.001:
             self.g = 1.0
             return x
-        thr = -70.0 + 35.0 * float(amount)
+        thr = max(float(talk_db) - 40.0 + 30.0 * float(amount), -75.0)
         lvl = db(float(np.sqrt(np.mean(x * x))))
-        if lvl > thr:
-            target, self.hold = 1.0, int(0.15 * SR / BLOCK)
+        self.above = self.above + 1 if lvl > thr else 0
+        # a word opens it at once; a single short blip of left-over noise just above the line doesn't (needs ~20 ms)
+        if lvl > thr + 8.0 or self.above >= 2 or (self.above and self.g > 0.5):
+            target, self.hold = 1.0, int(0.25 * SR / BLOCK)
         elif self.hold > 0:
             target = 1.0
             self.hold -= 1
@@ -447,7 +452,7 @@ DEFAULTS = {
     "tone": "natural",
     "low_cut": True,
     "bass": 0.0, "clarity": 0.0, "air": 0.0,   # the user's own nudges on top of the tone preset
-    "gate": 0.0,              # 0..1  close the mic between words (the cleaner already does most of this)
+    "gate": 0.6,              # 0..1  close the mic between words (silences what the cleaner leaves in the pauses)
     "compressor": 0.25,       # 0..1  even out the voice inside sentences
     "deess": 0.3,             # 0..1  tame sharp 's' sounds
     "warmth": 0.0,            # 0..1  tape-style saturation (richness)
@@ -474,7 +479,8 @@ class Chain:
         self.mute_g = 1.0
         self.pre_db = 0.0           # automatic boost in front of the cleaner (quiet mics)
         self.pre_applied = 1.0
-        self.loud_db = -30.0        # how loud your talking is (slowly falling peak of block levels)
+        self.loud_db = -50.0        # how loud YOUR talking comes in - starts low (full boost) and jumps up the moment you talk; (peak of block levels, falls very slowly)
+        self.talk_db = -60.0        # how loud your talking is after the cleaner (same idea) - for auto-level
         self.noise_db = -70.0       # running estimate of the room noise, for the voice light
         self.stats = {"in_peak": -90.0, "in_rms": -90.0, "out_peak": -90.0, "out_rms": -90.0,
                       "removed": 0.0, "voice": False, "clips": 0, "gain": 0.0,
@@ -483,6 +489,13 @@ class Chain:
         self.apply()
 
     def apply(self, **changes):
+        if "input_gain" in changes and hasattr(self, "loud_db"):     # Mic boost moved: the learned levels move with it
+            try:
+                d = float(changes["input_gain"]) - float(self.s["input_gain"])
+                self.loud_db += d
+                self.talk_db += d
+            except (TypeError, ValueError):
+                pass
         self.s.update({k: v for k, v in changes.items() if k in DEFAULTS})
         preset = TONES.get(self.s["tone"], TONES["natural"])
         key = (self.s["low_cut"], self.s["tone"], self.s["bass"], self.s["clarity"], self.s["air"])
@@ -506,9 +519,12 @@ class Chain:
             # The cleaner hears very quiet voices (below about -45 dB) as noise and mutes them, so quiet mics get
             # lifted first: track how loud the talking is and boost it to about -20 dB at its loudest (up to +30 dB, gently).
             r_in = db(ar)
+            # It falls only ~6 dB a minute: while you're quiet it must not creep up on the room / a far-away voice /
+            # your headphones leaking into the mic and boost THAT to talking level.
             if r_in > -95:
-                self.loud_db = max(r_in, self.loud_db - 2.0 * BLOCK / SR)
-            want = min(max(-20.0 - self.loud_db, 0.0), 30.0)
+                self.loud_db = max(r_in, self.loud_db - 0.1 * BLOCK / SR)
+            want = min(max(-30.0 - self.loud_db, 0.0), 30.0)   # loudest talking to ~-30 dB: enough for the cleaner,
+                                                                 # without lifting the room more than needed
             if ap > 0:
                 want = max(0.0, min(want, db(0.5) - db(ap)))     # never push peaks past -6 dB, never turn down
             step = (4.0 if want > self.pre_db else 30.0) * BLOCK / SR
@@ -528,7 +544,12 @@ class Chain:
         # voice light: clearly above the quietest level seen lately
         self.noise_db = min(r, self.noise_db + 0.02) if r > -90 else self.noise_db
         st["voice"] = r > max(self.noise_db + 9.0, -60.0)
-        y = self.gate.process(y, float(s["gate"]))
+        # "you're talking" for auto-level: a voice within 15 dB of how loud you usually talk. Quieter voices
+        # (TV, someone in the next room, sound leaking from headphones) are left as quiet as they are.
+        if st["voice"]:
+            self.talk_db = max(r, self.talk_db - 0.1 * BLOCK / SR)
+        you = st["voice"] and r > self.talk_db - 15.0
+        y = self.gate.process(y, float(s["gate"]), self.talk_db)
         st["gate_open"] = self.gate.g > 0.5
         y = self.tone.process(y)
         y = self.deess.process(y, float(s["deess"]))
@@ -537,7 +558,7 @@ class Chain:
         st["comp_db"] = self.comp.gr
         y = self.warm.process(y, float(s["warmth"]))
         y = self.pitch.process(y)
-        y = self.level.process(y, s["auto_level"], trim_db=float(s["output_gain"]), voice=st["voice"])
+        y = self.level.process(y, s["auto_level"], trim_db=float(s["output_gain"]), voice=you)
         st["gain"] = self.level.gain_db
         target = 0.0 if s["mute"] else 1.0
         y = y * np.linspace(self.mute_g, target, len(y), dtype=np.float32)

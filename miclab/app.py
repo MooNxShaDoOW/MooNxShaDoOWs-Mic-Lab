@@ -32,6 +32,7 @@ LOG = os.path.join(DATA, "log.txt")
 CABLE_URL = "https://vb-audio.com/Cable/"
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "MooNxShaDoOWsMicLab"
+SETTINGS_VERSION = 2
 ACCENTS = ("default", "sunset", "lime", "ice", "gold")      # the same accents as the Beat Lab
 
 os.makedirs(DATA, exist_ok=True)
@@ -52,10 +53,14 @@ def log(msg):
 
 def load_settings():
     s = dict(dsp.DEFAULTS)
-    s.update({"mic": "", "monitor_device": "", "lang": "en", "accent": "default"})
+    s.update({"mic": "", "monitor_device": "", "lang": "en", "accent": "default", "version": SETTINGS_VERSION})
     try:
         with open(SETTINGS, "r", encoding="utf-8") as f:
-            s.update(json.load(f))
+            saved = json.load(f)
+        if int(saved.get("version", 1)) < 2:
+            saved.pop("gate", None)       # v1 gate used a fixed -70..-35 dB threshold; v2 follows your voice
+        saved["version"] = SETTINGS_VERSION
+        s.update(saved)
     except Exception:
         pass
     return s
