@@ -350,7 +350,7 @@ class TestApp(unittest.TestCase):
 
 class TestRelease(unittest.TestCase):
     def test_bat_rules(self):
-        for f in ("installer/build.bat",):
+        for f in ("Setup.bat",):
             raw = open(os.path.join(ROOT, f), "rb").read()
             self.assertTrue(all(b < 128 for b in raw), f + " must be plain ASCII")
             self.assertNotIn(b"\n", raw.replace(b"\r\n", b""), f + " must use CRLF")
@@ -358,8 +358,17 @@ class TestRelease(unittest.TestCase):
 
     def test_setup_has_everything_it_copies(self):
         for f in ("miclab/app.py", "miclab/selftest.py", "miclab/ui/index.html", "models/denoiser_model.onnx",
-                  "launcher/MicLabWindow.cs", "icon.ico", "LICENSE", "CREDITS.md", "README.md", "GUIDE.md", "GUIDE.ar.md", "Setup.exe"):
+                  "launcher/MicLabWindow.cs", "icon.ico", "LICENSE", "CREDITS.md", "README.md", "GUIDE.md", "GUIDE.ar.md", "Setup.bat", "installer/Setup.cs"):
             self.assertTrue(os.path.exists(os.path.join(ROOT, f)), f)
+
+    def test_setup_bat_builds_with_windows_csc(self):
+        bat = open(os.path.join(ROOT, "Setup.bat"), encoding="ascii").read()
+        self.assertIn(r"Microsoft.NET\Framework64\v4.0.30319\csc.exe", bat)
+        for ref in ("System.Windows.Forms.dll", "System.Drawing.dll", "System.IO.Compression.dll", "System.IO.Compression.FileSystem.dll"):
+            self.assertIn(ref, bat)
+        self.assertIn('"installer\\Setup.cs"', bat)
+        self.assertIn('start "" "Setup.exe"', bat)
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "Setup.exe")), "no prebuilt Setup.exe in the release")
 
     def test_setup_downloads_are_pinned(self):
         import re

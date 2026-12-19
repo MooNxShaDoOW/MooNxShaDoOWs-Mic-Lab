@@ -29,7 +29,8 @@ OBS or any game as a normal microphone. Everything runs on your PC, on the CPU. 
 
 
 1. Download the Mic Lab (green **Code** button → **Download ZIP**) and extract it.
-2. Double-click **`Setup.exe`**. If Windows says *"Windows protected your PC"*: **More info** → **Run anyway**.
+2. Double-click **`Setup.bat`**. It builds the installer on your PC with the C# compiler that comes with Windows
+   (a few seconds), then the setup window opens. If Windows asks first, choose **Run** (or **More info** → **Run anyway**).
    A setup window opens:
    - choose where it goes (it suggests `D:\MooNxShaDoOWs Mic Lab` - not Program Files or OneDrive),
    - it downloads Python and 7 small packages (about 45 MB) - each checked against its fingerprint - and builds the
@@ -44,7 +45,7 @@ OBS or any game as a normal microphone. Everything runs on your PC, on the CPU. 
 
 Already use **Voicemeeter**? The Mic Lab finds it and sends to *Voicemeeter Input* instead.
 
-**Update:** run the new `Setup.exe` - it finds your install and keeps your settings.
+**Update:** run the new `Setup.bat` - it finds your install and keeps your settings.
 **Uninstall:** Settings → Apps → *MooNxShaDoOW's Mic Lab* → Uninstall (or `Uninstall.exe` in its folder). You choose
 whether your settings stay.
 
@@ -69,7 +70,7 @@ Closing it only closes the window; the sound keeps running in the tray.
 | `miclab/app.py` | settings, the tray icon, the window, the local API |
 | `miclab/ui/` | the window's page (HTML/CSS/JS, no frameworks) |
 | `launcher/MicLabWindow.cs` | `MicLab.exe`, the window itself (Setup builds it on your PC) |
-| `installer/Setup.cs` | `Setup.exe` / `Uninstall.exe` (`installer/build.bat` rebuilds it) |
+| `installer/Setup.cs` | the installer / uninstaller - `Setup.bat` builds it on your PC (no prebuilt .exe to download) |
 | `models/` | the voice cleaner model + its licences |
 | `tests/` | `python -m unittest discover -s tests` (runs anywhere, with fake sound devices) |
 | `miclab/selftest.py` | what Setup runs at the end to check the Mic Lab works on your PC |

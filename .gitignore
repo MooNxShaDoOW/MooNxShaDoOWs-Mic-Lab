@@ -1,5 +1,8 @@
 runtime/
 user/
 __pycache__/
-*.pyc
 tests/_user_test/
+Setup.exe
+Uninstall.exe
+MicLab.exe
+installer/build_log.txt

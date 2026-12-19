@@ -10,10 +10,11 @@ A step-by-step guide, from download to a great-sounding mic in Discord, OBS or y
 
 1. Download the Mic Lab ZIP (from the **Releases** page or the green **Code** button → **Download ZIP**).
 2. Right-click the ZIP → **Extract All** → open the extracted folder.
-3. Double-click **`Setup.exe`**.
-   - If Windows shows *"Windows protected your PC"*: click **More info** → **Run anyway**.
-     (This appears for any new program that isn't from a big company - the Mic Lab is open source, you can read
-     every line in this repository.)
+3. Double-click **`Setup.bat`**. It builds the installer on your PC with the C# compiler that comes with Windows
+   (a few seconds) and opens it.
+   - If Windows asks first (*"Windows protected your PC"* or a security warning): choose **More info** → **Run anyway**
+     (or **Run**). This appears for any new file that isn't from a big company - the Mic Lab is open source, you can
+     read every line in this repository.
 4. Follow the Setup pages:
    - **Folder** - keep the suggestion (`D:\MooNxShaDoOWs Mic Lab`) or pick your own.
      Avoid Program Files and OneDrive - Setup warns you if you pick one.
@@ -86,7 +87,7 @@ Right-click the Mic Lab icon next to the clock:
 
 ## 7. Update
 
-Download the new version and run its **`Setup.exe`**. It finds your install, closes the running Mic Lab and keeps
+Download the new version and run its **`Setup.bat`**. It finds your install, closes the running Mic Lab and keeps
 your settings.
 
 ## 8. Uninstall
@@ -105,7 +106,8 @@ Tick **keep my settings** if you might come back. VB-CABLE is separate - remove 
 | **Robotic / watery sound** | Turn off Discord's Noise Suppression (two cleaners fight). Lower the cleaner strength a bit. |
 | **Echo** | Use headphones with *Hear yourself*, or turn *Hear yourself* off. |
 | **Unplugged my headset** | Plug it back in - the Mic Lab finds it again by itself within a few seconds. |
-| **Window won't open** | Run `Setup.exe` again (it repairs the install). |
+| **Window won't open** | Run `Setup.bat` again (it repairs the install). |
+| **"Windows cannot find Setup.exe" / Setup.exe vanished** | Your antivirus removed it. Windows Security → Virus & threat protection → **Protection history** → the Setup.exe entry → **Actions → Allow on device**, then run `Setup.bat` again. |
 | **Still stuck** | Open an issue on GitHub and attach `user\log.txt` from the Mic Lab folder. |
 
 ## 10. Privacy

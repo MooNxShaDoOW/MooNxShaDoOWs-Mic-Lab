@@ -10,7 +10,7 @@
 - **Streaming ONNX export** of DeepFilterNet3 (`models/denoiser_model.onnx`) - the *torchDF* work by grazder,
   https://github.com/grazder/DeepFilterNet (branch `torchDF_main`) - same MIT / Apache-2.0 licence.
 
-## Downloaded by Setup.exe (not stored in this repository)
+## Downloaded by Setup (not stored in this repository)
 
 | Package | Licence |
 |---|---|
