@@ -1,6 +1,6 @@
 # MooNxShaDoOW's Mic Lab
 
-[![Download](https://img.shields.io/github/v/release/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab?label=download&color=8b5cf6)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/releases/latest) [![Downloads](https://img.shields.io/github/downloads/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/total?color=22d3ee)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![Download](https://img.shields.io/github/v/release/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab?label=download&color=8b5cf6)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/releases/latest) [![Downloads](https://img.shields.io/github/downloads/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/total?color=22d3ee)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/releases/latest) [![Tests](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/actions/workflows/tests.yml/badge.svg)](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/actions/workflows/tests.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A small, free mic app for Windows: it **cleans your voice live** (keyboard, fans, AC, street and room noise gone),
 then lets you shape it - **voice tone presets, bass / clarity / air, pitch, auto-level** - and sends it to Discord,
@@ -23,6 +23,20 @@ OBS or any game as a normal microphone. Everything runs on your PC, on the CPU. 
 - **Tray icon** - lives next to the clock: right-click to mute or quit; starts with Windows (switch it off in Setup)
 - **Finds your mic again by itself** if you unplug / swap your headset
 - The same 5 accent colours as the Beat Lab, English and Arabic, about **115 MB** installed
+
+## Why the Mic Lab?
+
+| | **Mic Lab** | NVIDIA Broadcast | Krisp | Discord's own noise suppression |
+|---|---|---|---|---|
+| Price | **Free, open source (MIT)** | Free | Free plan: 60 min/day of noise cancellation, then paid | Free |
+| Graphics card | **None needed - runs on the CPU** | NVIDIA RTX 2060 or better | None | None |
+| Account | **No** | No | Yes | Discord account |
+| Works in | **Any app** (Discord, OBS, games, Zoom...) | Any app | Any app | Discord only |
+| Tone, de-esser, compressor, pitch, auto-level | **Yes** | No | No | No |
+| Voice meter (your mic and what others hear) | **Yes** | No | No | Input level only |
+| Your voice leaves your PC | **Never** | No | Check Krisp's terms | It's a call - Discord sends it |
+
+Honest downsides: Windows only, and it needs the free VB-CABLE driver once (Setup walks you through it).
 
 ## Install
 
@@ -51,6 +65,11 @@ Already use **Voicemeeter**? The Mic Lab finds it and sends to *Voicemeeter Inpu
 **Update:** run the new `Setup.bat` - it finds your install and keeps your settings.
 **Uninstall:** Settings → Apps → *MooNxShaDoOW's Mic Lab* → Uninstall (or `Uninstall.exe` in its folder). You choose
 whether your settings stay.
+
+## Found a problem? Have an idea?
+
+[**Report it here**](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/issues/new/choose) - a short form, takes a minute.
+Feedback from real PCs is what makes the Mic Lab better (the first users already found and fixed three bugs).
 
 ## Requirements
 

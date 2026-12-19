@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: How-to guide (English)
+    url: https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/blob/main/GUIDE.md
+    about: Setup, Discord / OBS / games, every slider explained, troubleshooting
+  - name: دليل الاستخدام (العربية)
+    url: https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/blob/main/GUIDE.ar.md
+    about: التثبيت، ديسكورد و OBS والألعاب، شرح كل إعداد، حل المشاكل

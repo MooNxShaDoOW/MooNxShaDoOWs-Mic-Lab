@@ -1,0 +1,31 @@
+name: Something isn't working
+description: Report a problem with the Mic Lab - it takes a minute
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for helping make the Mic Lab better! / شكرا لمساعدتك - تقدر تكتب بالعربي"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      options: [Setup / installing, The Mic Lab window, The sound (noise / quality / level), Discord / OBS / a game, Something else]
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Your PC
+      description: Windows 10 or 11, your microphone (e.g. HyperX QuadCast S), VB-CABLE or Voicemeeter
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots (optional but very helpful)
+      description: Drag in a screenshot, or the files user\setup_log.txt and user\log.txt from your Mic Lab folder
