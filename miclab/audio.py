@@ -24,6 +24,9 @@ CABLE_MIC_HINTS = ("cable output", "cable out 16", "voicemeeter out", "voicemeet
 EXCLUSIVE_CABLE = False
 
 
+TAPS = 16
+
+
 class Fifo:
     """Finished sound waiting for one output device. 20 Dec (Gk7o heard stutters while talking on default settings):
     it used to keep ~21 ms ready, and when it ran dry - a slow moment on that PC, or the output's clock running a hair
@@ -43,12 +46,15 @@ class Fifo:
         self.fade_in = False
         self.last = np.zeros(1, np.float32)          # the last sample played (a gap fades out from it)
         self.level = float(self.target)              # smoothed fill level, for the clock correction
+        self.phase = 0.0                             # where between two samples the next read starts
+        self.hist = None                             # the last samples played (the smooth curve looks back too)
 
     def write(self, x):
         with self.lock:
             self.buf = np.concatenate([self.buf, x])
             if len(self.buf) > self.max:                   # the output fell far behind: drop the oldest
                 self.buf = self.buf[-self.target:]
+                self.phase, self.hist = 0.0, None
             if len(self.buf) >= self.target:
                 self.primed = True
 
@@ -60,13 +66,14 @@ class Fifo:
                     self.underruns += 1
                     self.primed = False
                     self.target = min(self.target + BLOCK, 8 * BLOCK)      # this PC needs a bigger cushion
-                    k = len(self.buf)
+                    k = min(len(self.buf), n)
                     if k:
-                        out[:k] = self.buf * np.linspace(1.0, 0.0, k, dtype=np.float32)
+                        out[:k] = self.buf[:k] * np.linspace(1.0, 0.0, k, dtype=np.float32)
                     else:
                         f = min(n, 96)
                         out[:f] = float(self.last[-1]) * np.linspace(1.0, 0.0, f, dtype=np.float32)
                     self.buf = np.zeros(0, np.float32)
+                    self.phase, self.hist = 0.0, None
                     self.fade_in = True
                     self.last = out[-1:]
                 return out
@@ -74,15 +81,31 @@ class Fifo:
             self.level += (len(self.buf) - self.level) * 0.02
             err = (self.level - self.target) / self.target
             ratio = 1.0 + max(-self.MAX_STRETCH, min(self.MAX_STRETCH, err * 0.01))
-            m = n * ratio
-            mi = int(np.ceil(m)) + 1
-            if abs(ratio - 1.0) < 1e-6 or len(self.buf) < mi:
-                out, self.buf = self.buf[:n].copy(), self.buf[n:]
+            # 20 Dec (a weird sound in his headphones): the read position's fraction of a sample used to be thrown
+            # away every block - a tiny jump ~94 times a second. Now it carries over (self.phase), and the in-between
+            # samples come from a 16-point windowed-sinc instead of a straight line.
+            end = self.phase + n * ratio
+            need = int(np.floor(end)) + TAPS // 2 + 1
+            if (abs(ratio - 1.0) < 1e-9 and self.phase == 0.0) or len(self.buf) < need:
+                out, self.buf = self.buf[:n].copy(), self.buf[n:]     # plain read (or not enough for a stretched one)
+                self.phase, self.hist = 0.0, np.concatenate([self.hist if self.hist is not None else np.zeros(0, np.float32), out])[-TAPS:]
             else:
-                pos = np.arange(n, dtype=np.float64) * (m / n)
-                out = np.interp(pos, np.arange(mi), self.buf[:mi]).astype(np.float32)
-                adv = int(round(m))
+                pos = self.phase + np.arange(n, dtype=np.float64) * ratio
+                i = np.floor(pos).astype(np.int64)
+                t = pos - i
+                b = self.buf if self.hist is None else np.concatenate([self.hist, self.buf])
+                h = 0 if self.hist is None else len(self.hist)
+                k = np.arange(-TAPS // 2 + 1, TAPS // 2 + 1)                 # 16 neighbours around each point
+                idx = np.clip(i[:, None] + k[None, :] + h, 0, len(b) - 1)
+                d = k[None, :] - t[:, None]
+                w = np.sinc(d) * (0.42 + 0.5 * np.cos(np.pi * d / (TAPS // 2)) + 0.08 * np.cos(2 * np.pi * d / (TAPS // 2)))
+                w /= w.sum(axis=1, keepdims=True)
+                out = np.sum(b[idx] * w, axis=1).astype(np.float32)          # windowed-sinc: clean even at 16 kHz
+                adv = int(np.floor(end))
+                self.phase = end - adv
                 self.buf = self.buf[adv:]
+                kept = b[:h + adv]
+                self.hist = kept[-TAPS:].copy()
             if self.fade_in:                               # back after a gap: fade in over ~2 ms
                 f = min(n, 96)
                 out[:f] *= np.linspace(0.0, 1.0, f, dtype=np.float32)
@@ -225,8 +248,12 @@ class Engine:
                 self.status["overloads"] += 1
 
     @staticmethod
-    def _out_cb(fifo):
+    def _out_cb(fifo, seen=None):
         def cb(outdata, frames, t, flags):
+            if seen is not None and seen["calls"] < 2000:           # what the device really asks for (for the log)
+                seen["calls"] += 1
+                seen["sizes"].add(int(frames))
+                seen["under"] += bool(getattr(flags, "output_underflow", False))
             y = fifo.read(frames)
             outdata[:] = y[:, None]
         return cb
@@ -260,8 +287,11 @@ class Engine:
                     ch = ch_ or (min(2, int(info["max_output_channels"])) or 1)
                     if ch > int(info["max_output_channels"]):
                         continue
-                    s = sd.OutputStream(device=dev, samplerate=SR, blocksize=BLOCK, channels=ch, dtype="float32",
-                                        latency="low", callback=cb, extra_settings=extra)
+                    # exclusive: let the cable pick its own block size (PortAudio's re-chunking between our 512 and
+                    # the driver's own period is the likely cause of the 20 Dec robot voice: 5.4 ms holes every 21.3 ms)
+                    s = sd.OutputStream(device=dev, samplerate=SR, blocksize=0 if mode == "exclusive" else BLOCK,
+                                        channels=ch, dtype="float32", latency=0.03 if mode == "exclusive" else "low",
+                                        callback=cb, extra_settings=extra)
                 s.start()
             except Exception as e:
                 err = e
@@ -330,7 +360,12 @@ class Engine:
                 return self.status
             if cable is not None:
                 try:
-                    self.status["cable"] = self._open(sd, "out", cable["id"], self._out_cb(self.cable_fifo), private=True)
+                    self.cable_seen = {"calls": 0, "sizes": set(), "under": 0}
+                    self.status["cable"] = self._open(sd, "out", cable["id"], self._out_cb(self.cable_fifo, self.cable_seen),
+                                                      private=True)
+                    seen = self.cable_seen
+                    threading.Timer(5.0, lambda: self.log("cable: the device asks for blocks of %s frames, underflows %d (first %d calls)"
+                                                          % (sorted(seen["sizes"])[:6], seen["under"], seen["calls"]))).start()
                 except Exception as e:
                     self.status["error"] = "cable_failed: %s" % e
                     self.log(self.status["error"])

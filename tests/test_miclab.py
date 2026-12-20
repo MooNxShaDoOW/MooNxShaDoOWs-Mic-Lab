@@ -661,3 +661,35 @@ class TestHeadroom(unittest.TestCase):
                 hits += float(np.max(np.abs(y))) > dsp.undb(dsp.Leveler.CEILING_DB) * 0.97
         self.assertLess(hits / total, 0.03, "the limiter only for the odd peak")
         self.assertLessEqual(dsp.Leveler.CEILING_DB, -2.0)
+
+
+class TestCleanClockSync(unittest.TestCase):
+    """20 Dec (a weird sound in his headphones after v1.0.3): keeping the clocks together threw away a fraction of a
+    sample every block and drew straight lines between samples - a rasp on high sounds (-26 dB at 8 kHz)."""
+
+    def check(self, hz, faster):
+        from miclab import audio
+        f = audio.Fifo(target_blocks=3)
+        t, out = 0, []
+        for k in range(1500):
+            f.write((0.5 * np.sin(2 * np.pi * hz * (np.arange(B) + t) / SR)).astype(np.float32))
+            t += B
+            if k % 300 == 0:
+                if faster:
+                    f.write((0.5 * np.sin(2 * np.pi * hz * (np.arange(B) + t) / SR)).astype(np.float32))
+                    t += B
+                else:
+                    continue
+            out.append(f.read(B))
+        y = np.concatenate(out)[SR * 3:]
+        Y = np.abs(np.fft.rfft(y * np.hanning(len(y))))
+        fr = np.fft.rfftfreq(len(y), 1 / SR)
+        band = (fr > hz - 60) & (fr < hz + 60)
+        noise = 20 * np.log10(np.sqrt((Y[~band] ** 2).sum()) / np.sqrt((Y[band] ** 2).sum()))
+        self.assertLess(noise, -70, "%d Hz: %.1f dB of noise from the clock sync" % (hz, noise))
+        self.assertEqual(f.underruns, 0)
+
+    def test_high_sounds_stay_clean(self):
+        for hz in (3000, 8000, 14000):
+            for faster in (True, False):
+                self.check(hz, faster)
