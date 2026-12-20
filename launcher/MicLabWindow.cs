@@ -156,7 +156,9 @@ class MicLabWindow : Form
         string app = Path.Combine(root, @"miclab\app.py");
         if (!File.Exists(py) || !File.Exists(app))
             throw new FileNotFoundException("The Mic Lab isn't fully installed here - run Setup again.\n\n" + py);
-        Process.Start(new ProcessStartInfo(py, "\"" + app + "\" --tray") { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true });
+        // the background runs inside this same program (" --background"), so Task Manager shows it under its own name
+        // with Python underneath - not as a bare "Python"
+        Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--background") { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true });
     }
 
     async void OnLoad(object s, EventArgs e)
@@ -250,9 +252,52 @@ class MicLabWindow : Form
         catch { }
     }
 
-    [STAThread]
-    static void Main()
+    // ---- background mode: "MicLab.exe --background" (Start with Windows, and the window when it's not running yet).
+    // Starts the Python part as this program's child inside a Windows job: in Task Manager it all sits under
+    // "MooNxShaDoOW's Mic Lab", and ending that ends every part of it (nothing left running on its own).
+    [StructLayout(LayoutKind.Sequential)] struct JobBasic
     {
+        public long PerProcessUserTimeLimit, PerJobUserTimeLimit; public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize; public uint ActiveProcessLimit;
+        public UIntPtr Affinity; public uint PriorityClass, SchedulingClass;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct JobIo { public ulong R, W, O, RB, WB, OB; }
+    [StructLayout(LayoutKind.Sequential)] struct JobExtended
+    {
+        public JobBasic Basic; public JobIo Io;
+        public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr a, string name);
+    [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int cls, ref JobExtended info, int size);
+    [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+
+    static int RunBackground()
+    {
+        string dir = Path.GetDirectoryName(Application.ExecutablePath);
+        string py = Path.Combine(dir, @"runtime\python\pythonw.exe");
+        string app = Path.Combine(dir, @"miclab\app.py");
+        if (!File.Exists(py) || !File.Exists(app)) return 1;
+        IntPtr job = IntPtr.Zero;
+        try
+        {
+            job = CreateJobObject(IntPtr.Zero, null);
+            var info = new JobExtended();
+            info.Basic.LimitFlags = 0x2000 | 0x800;                          // KILL_ON_JOB_CLOSE | BREAKAWAY_OK (what it opens for you - a player, a browser - may leave)
+            if (!SetInformationJobObject(job, 9, ref info, Marshal.SizeOf(typeof(JobExtended)))) job = IntPtr.Zero;
+        }
+        catch { job = IntPtr.Zero; }
+        using (var p = Process.Start(new ProcessStartInfo(py, "\"" + app + "\" --tray") { WorkingDirectory = dir, UseShellExecute = false, CreateNoWindow = true }))
+        {
+            try { if (job != IntPtr.Zero) AssignProcessToJobObject(job, p.Handle); } catch { }
+            p.WaitForExit();                                                 // Quit in the tray ends Python, then this
+            return p.ExitCode;
+        }
+    }
+
+    [STAThread]
+    static int Main(string[] args)
+    {
+        if (Array.IndexOf(args, "--background") >= 0) return RunBackground();
         try { SetProcessDPIAware(); } catch { }
         bool first;
         using (new Mutex(true, "MooNxShaDoOWsMicLab.Window", out first))
@@ -261,11 +306,12 @@ class MicLabWindow : Form
             {
                 var h = FindWindow(null, Name_);
                 if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); }
-                return;
+                return 0;
             }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MicLabWindow());
         }
+        return 0;
     }
 }

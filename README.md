@@ -16,7 +16,8 @@ OBS or any game as a normal microphone. Everything runs on your PC, on the CPU. 
 - **Voice tone** - Natural, Warm, Clear, Radio, Podcast, Phone, Studio, Broadcast - plus Bass, Clarity and Air sliders
   and a rumble filter
 - **Mic quality** (Voicemeeter-style) - Gate, Compressor, De-esser (softens sharp "s") and Warmth (tape-style richness),
-  each showing live what it's doing
+  each showing live what it's doing - and **total silence between words** (on by default): when you stop talking the mic
+  fades out smoothly and sends true digital silence, not faint hiss
 - **Pitch** - deeper or higher (±12 semitones), keeping your voice's character instead of a chipmunk / slowed-tape sound
 - **Auto-level** - the same loudness whether you whisper or shout, and a limiter so it never clips
 - **Hear yourself** - listen to the cleaned mic live on your headphones

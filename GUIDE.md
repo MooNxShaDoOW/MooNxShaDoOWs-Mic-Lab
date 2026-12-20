@@ -67,7 +67,7 @@ That's it - you can close the window. **The sound keeps running in the tray** (n
 |---|---|---|
 | **Voice cleaner** | AI noise removal - keyboard, fans, AC, street, room noise. | Start at the default. Raise toward **Strong** for loud rooms; lower toward **Light** if your voice sounds thin. |
 | **Voice tone** | Presets: Natural, Warm, Clear, Radio, Podcast, Phone, Studio, Broadcast. Plus **Bass / Clarity / Air** sliders and a rumble filter. | *Studio* or *Broadcast* for streaming; *Warm* for thin mics; *Clear* for muffled headsets. |
-| **Mic quality** | **Gate** (silence between words), **Compressor** (evens your voice), **De-esser** (softens sharp "s"), **Warmth** (rich, tape-style tone). Each shows live what it's doing. | Gate a little if people hear breathing; De-esser up if "s" sounds hiss. |
+| **Mic quality** | **Gate** (silence between words), **Compressor** (evens your voice), **De-esser** (softens sharp "s"), **Warmth** (rich, tape-style tone). Each shows live what it's doing. **Total silence between words** (on by default): nothing at all goes out while you're quiet. | Gate a little if people hear breathing; De-esser up if "s" sounds hiss. |
 | **Pitch** | Deeper or higher voice, ±12 semitones, keeping your voice's character. | -1 to -3 = deeper "radio" voice. Leave at 0 for natural. |
 | **Level** | **Auto-level** keeps the same loudness whispering or shouting; a limiter stops clipping. | Keep it on for gaming. |
 | **Hear yourself** | Plays your cleaned voice in your headphones. Choose the output device. | Use headphones, not speakers (speakers = echo). |

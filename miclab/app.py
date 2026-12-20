@@ -22,7 +22,7 @@ sys.path.insert(0, ROOT)
 from miclab import dsp                       # noqa: E402
 
 NAME = "MooNxShaDoOW's Mic Lab"
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 PORT = 8790
 UI = os.path.join(HERE, "ui")
 MODEL = os.path.join(ROOT, "models", "denoiser_model.onnx")
@@ -88,6 +88,10 @@ def autostart_set(on):
     import winreg
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
         if on:
+            exe = os.path.join(ROOT, "MicLab.exe")
+            if os.path.exists(exe):         # its own program in background mode: shows under its name in Task Manager
+                winreg.SetValueEx(k, RUN_NAME, 0, winreg.REG_SZ, '"%s" --background' % exe)
+                return
             pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
             if not os.path.exists(pyw):
                 pyw = sys.executable
@@ -109,12 +113,33 @@ def edge_path():
     return None
 
 
+BREAKAWAY = 0x01000000          # CREATE_BREAKAWAY_FROM_JOB
+
+
+def open_outside(target):
+    """Opens a file, folder, web link or settings page for you OUTSIDE this app's Windows job - so your player or
+    browser isn't closed when the app quits (everything the app itself runs ends with it - Task Manager)."""
+    if sys.platform != "win32":
+        return webbrowser.open(target) if "://" in target else None
+    try:
+        subprocess.Popen(["explorer.exe", target], creationflags=BREAKAWAY)
+    except OSError:
+        os.startfile(target)
+
+
+def popen_outside(args, **kw):
+    try:
+        return subprocess.Popen(args, creationflags=BREAKAWAY, **kw)
+    except OSError:
+        return subprocess.Popen(args, **kw)
+
+
 def open_window(port):
     url = "http://127.0.0.1:%d/" % port
     exe = os.path.join(ROOT, "MicLab.exe")          # the Mic Lab's own window (built by Setup)
     if os.path.exists(exe):
         try:
-            subprocess.Popen([exe], cwd=ROOT)
+            popen_outside([exe], cwd=ROOT)     # its own process: its links / browser aren't tied to this app
             return
         except Exception as e:
             log("window failed: %r" % (e,))
@@ -129,7 +154,7 @@ def open_window(port):
             return
         except Exception as e:
             log("edge failed: %r" % (e,))
-    webbrowser.open(url)
+    open_outside(url)
 
 
 # --------------------------------------------------------------------------- the app
@@ -353,9 +378,9 @@ def make_handler(app):
                 elif path == "/api/autostart":
                     autostart_set(bool(data.get("on")))
                 elif path == "/api/get_cable":
-                    webbrowser.open(CABLE_URL)
+                    open_outside(CABLE_URL)
                 elif path == "/api/open_sound_settings":
-                    os.startfile("ms-settings:sound")
+                    open_outside("ms-settings:sound")
                 elif path == "/api/window_closed":
                     app.window_closed()
                 elif path == "/api/reset_clips":
@@ -426,6 +451,11 @@ def main():
             open_window(running)
         return
     log("start %s %s" % (NAME, VERSION))
+    if sys.platform == "win32" and autostart_get():
+        try:
+            autostart_set(True)          # older installs started plain Python - now its own program (Task Manager)
+        except Exception:
+            pass
     app = App()
     srv, app.port = make_server(app)
     threading.Thread(target=srv.serve_forever, daemon=True).start()

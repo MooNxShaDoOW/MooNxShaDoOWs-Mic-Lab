@@ -22,12 +22,12 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("MooNxShaDoOW's Mic Lab - Setup")]
 [assembly: System.Reflection.AssemblyProduct("MooNxShaDoOW's Mic Lab")]
 [assembly: System.Reflection.AssemblyCompany("MooNxShaDoOW")]
-[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.2.0")]
 
 static class Info
 {
     public const string Name = "MooNxShaDoOW's Mic Lab";
-    public const string Version = "1.0.1";
+    public const string Version = "1.0.2";
     public const string Folder = "MooNxShaDoOWs Mic Lab";
     public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\MooNxShaDoOWsMicLab";
     public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -542,7 +542,9 @@ class SetupForm : DarkForm
             }
             using (var k = Registry.CurrentUser.CreateSubKey(Info.RunKey))
             {
-                if (auto) k.SetValue(Info.RunName, "\"" + Path.Combine(py, "pythonw.exe") + "\" \"" + Path.Combine(dir, @"miclab\app.py") + "\" --tray");
+                if (auto) k.SetValue(Info.RunName, windowBuilt
+                    ? "\"" + Path.Combine(dir, "MicLab.exe") + "\" --background"          // shows under its own name in Task Manager
+                    : "\"" + Path.Combine(py, "pythonw.exe") + "\" \"" + Path.Combine(dir, @"miclab\app.py") + "\" --tray");
                 else if (k.GetValue(Info.RunName) != null) k.DeleteValue(Info.RunName);
             }
             Directory.CreateDirectory(Path.Combine(dir, "user"));

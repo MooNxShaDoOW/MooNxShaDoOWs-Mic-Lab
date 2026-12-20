@@ -181,6 +181,24 @@ class TestMicQuality(unittest.TestCase):
         g = dsp.Gate()
         np.testing.assert_array_equal(run_amt(g, noise, 0.0), noise[:len(run_amt(dsp.Gate(), noise, 0.0))])
 
+    def test_total_silence_between_words(self):
+        """Replay Lab check of a real clip (20 Dec): the -30 dB gate floor still let -71 dB of hiss/hum through."""
+        v = fake.voice_and_noise(8, seed=3)                     # talking, then pauses with room noise
+        quiet = np.zeros(SR * 3, dtype=np.float32)
+        quiet += (np.random.default_rng(1).standard_normal(len(quiet)) * 0.002).astype(np.float32)   # -54 dB room
+        x = np.concatenate([v, quiet]).astype(np.float32)
+        on = dsp.Chain(MODEL)
+        on.apply(silence=True)
+        y = run(on, x)
+        tail = y[len(v) + 2 * SR:]                               # hold 0.25 s + fade + 0.3 s, then exactly 0
+        self.assertEqual(float(np.max(np.abs(tail))), 0.0, "exactly nothing goes out")
+        self.assertGreater(level(y[SR * 2:len(v)][np.abs(y[SR * 2:len(v)]) > 1e-3]), -40, "the voice still comes through")
+        off = dsp.Chain(MODEL)
+        off.apply(silence=False)
+        y2 = run(off, x)
+        self.assertGreater(float(np.max(np.abs(y2[len(v) + 2 * SR:]))), 0.0, "off: the old -30 dB floor")
+        self.assertTrue(dsp.DEFAULTS["silence"])
+
     def test_compressor_evens_out_sentences(self):
         v = 0.3 * fake.speechlike(8, seed=5).astype(np.float32)
         z = (v * np.repeat(np.tile([1.0, 0.3], 4), SR)[:len(v)]).astype(np.float32)

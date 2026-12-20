@@ -263,14 +263,15 @@ class Gate:
     """Closes the mic between words (for whatever the cleaner leaves, or when the cleaner is off).
     Works relative to how loud YOU talk (like the compressor), so it behaves the same on any mic and after any boost:
     amount 0..1 -> opens 40 .. 10 dB below your talking level. Opens instantly, stays open 250 ms after the last
-    sound (so word endings aren't cut), then closes to a -30 dB floor (never a hard on/off click)."""
+    sound (so word endings aren't cut), then fades (80 ms - never a hard on/off click) down to a -30 dB floor -
+    or, with "silence" on, all the way to nothing."""
 
     def __init__(self):
         self.g = 1.0
         self.hold = 0
         self.above = 0
 
-    def process(self, x, amount, talk_db=-30.0):
+    def process(self, x, amount, talk_db=-30.0, silence=False):
         if amount <= 0.001:
             self.g = 1.0
             return x
@@ -284,9 +285,11 @@ class Gate:
             target = 1.0
             self.hold -= 1
         else:
-            target = undb(-30.0)
+            target = 0.0 if silence else undb(-30.0)
         step = 1.0 if target > self.g else (1 - math.exp(-(BLOCK / SR) / 0.08))     # fast open, 80 ms close
         new = self.g + (target - self.g) * step
+        if target == 0.0 and new < 1e-4:          # -80 dB: the rest of the fade is inaudible - now it's truly 0
+            new = 0.0
         y = x * np.linspace(self.g, new, len(x), dtype=np.float32)
         self.g = new
         return y
@@ -453,6 +456,7 @@ DEFAULTS = {
     "low_cut": True,
     "bass": 0.0, "clarity": 0.0, "air": 0.0,   # the user's own nudges on top of the tone preset
     "gate": 0.6,              # 0..1  close the mic between words (silences what the cleaner leaves in the pauses)
+    "silence": True,          # gate closes all the way: true digital silence between words (not just -30 dB quieter)
     "compressor": 0.25,       # 0..1  even out the voice inside sentences
     "deess": 0.3,             # 0..1  tame sharp 's' sounds
     "warmth": 0.0,            # 0..1  tape-style saturation (richness)
@@ -471,6 +475,7 @@ class Chain:
         self.tone = Tone()
         self.pitch = Pitch()
         self.gate = Gate()
+        self.closed_blocks = 0          # how long the gate has been fully shut (for true silence at the output)
         self.comp = Compressor()
         self.deess = DeEsser()
         self.warm = Warmth()
@@ -549,7 +554,7 @@ class Chain:
         if st["voice"]:
             self.talk_db = max(r, self.talk_db - 0.1 * BLOCK / SR)
         you = st["voice"] and r > self.talk_db - 15.0
-        y = self.gate.process(y, float(s["gate"]), self.talk_db)
+        y = self.gate.process(y, float(s["gate"]), self.talk_db, bool(s.get("silence")))
         st["gate_open"] = self.gate.g > 0.5
         y = self.tone.process(y)
         y = self.deess.process(y, float(s["deess"]))
@@ -560,6 +565,12 @@ class Chain:
         y = self.pitch.process(y)
         y = self.level.process(y, s["auto_level"], trim_db=float(s["output_gain"]), voice=you)
         st["gain"] = self.level.gain_db
+        # "silence": once the gate has been fully shut for 0.3 s (longer than any later stage's delay or ringing),
+        # exactly nothing goes out - not even a filter's faint tail
+        quiet = bool(s.get("silence")) and float(s["gate"]) > 0.001 and self.gate.g == 0.0
+        self.closed_blocks = self.closed_blocks + 1 if quiet else 0
+        if self.closed_blocks * BLOCK / SR > 0.3:
+            y = np.zeros_like(y)
         target = 0.0 if s["mute"] else 1.0
         y = y * np.linspace(self.mute_g, target, len(y), dtype=np.float32)
         self.mute_g = target

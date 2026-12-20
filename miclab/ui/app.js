@@ -39,6 +39,7 @@ const AR = {
   "pitch_sub": "يحافظ على طابع صوتك - الأعمق يطلع كأنه صوت أعمق، مو شريط بطيء.",
   "Level": "المستوى",
   "auto_level": "توازن تلقائي - نفس العلو سواء همست أو صرخت",
+  "silence": "صمت تام بين الكلام - ما يطلع أي صوت وانت ساكت",
   "Mic boost": "تقوية المايك",
   "Volume": "الصوت",
   "Hear yourself": "اسمع نفسك",
@@ -139,7 +140,7 @@ function draw(st) {
     $("#o_" + k).textContent = SLIDERS[k](+el.value);
     fillRange(el);
   }
-  for (const k of ["clean_on", "low_cut", "auto_level", "monitor"]) $("#" + k).checked = !!s[k];
+  for (const k of ["clean_on", "low_cut", "auto_level", "monitor", "silence"]) $("#" + k).checked = !!s[k];
   $("#autostart").checked = !!st.autostart;
   document.body.dataset.accent = s.accent || "default";
   $("#accents").innerHTML = st.accents.map(a => `<button class="${(s.accent || "default") === a ? "on" : ""}" data-accent="${a}" title="${a}"
@@ -245,8 +246,8 @@ function wire() {
     });
   }
   $("#studio").onclick = () => { if (S) for (const [k, v] of Object.entries(S.studio)) set(k, v); };
-  $("#q_reset").onclick = () => { if (S) for (const k of ["gate", "compressor", "deess", "warmth"]) set(k, S.defaults[k]); };
-  for (const k of ["clean_on", "low_cut", "auto_level", "monitor"]) $("#" + k).onchange = e => set(k, e.target.checked);
+  $("#q_reset").onclick = () => { if (S) for (const k of ["gate", "silence", "compressor", "deess", "warmth"]) set(k, S.defaults[k]); };
+  for (const k of ["clean_on", "low_cut", "auto_level", "monitor", "silence"]) $("#" + k).onchange = e => set(k, e.target.checked);
   $("#mic").onchange = e => set("mic", e.target.value);
   $("#monitor_device").onchange = e => set("monitor_device", e.target.value);
   $("#mute").onclick = () => set("mute", !(S && S.settings.mute));
