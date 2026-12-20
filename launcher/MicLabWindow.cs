@@ -43,6 +43,16 @@ class MicLabWindow : Form
     [DllImport("user32.dll")] static extern IntPtr FindWindow(string cls, string title);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int RegisterWindowMessage(string name);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
+    [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+    // 20 Dec (MooNxShaDoOW: "if minimized and opened from the system tray it loads blank"): the second start used to
+    // restore the window from outside (ShowWindow) - the page inside never woke up. Now it asks the window to come back
+    // by itself (this message), and the window wakes its page up after every restore.
+    static readonly int ShowMsg = RegisterWindowMessage("MooNxShaDoOWsMicLab.Show");
+    FormWindowState lastState = FormWindowState.Normal;
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
     public MicLabWindow()
@@ -62,7 +72,12 @@ class MicLabWindow : Form
         Controls.Add(web);
         Load += OnLoad;
         FormClosing += OnClosing;
-        Resize += (o, a) => { Padding = new Padding(0, nativeFrame ? 0 : 4, 0, 0); };
+        Resize += (o, a) =>
+        {
+            Padding = new Padding(0, nativeFrame ? 0 : 4, 0, 0);
+            if (lastState == FormWindowState.Minimized && WindowState != FormWindowState.Minimized) WakePage();
+            lastState = WindowState;
+        };
         Activated += (o, a) => { active = true; SendState(); };
         Deactivate += (o, a) => { active = false; SendState(); };
     }
@@ -82,6 +97,7 @@ class MicLabWindow : Form
             m.Result = IntPtr.Zero;
             return;
         }
+        if (m.Msg == ShowMsg && ShowMsg != 0) { BringBack(); m.Result = (IntPtr)1; return; }
         base.WndProc(ref m);
         if (m.Msg == 0x0084 && (int)m.Result == 1 && !nativeFrame && !IsZoomed(Handle))   // WM_NCHITTEST: top strip resizes
         {
@@ -101,6 +117,19 @@ class MicLabWindow : Form
             SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, 0x0027);
         }
         catch { }
+    }
+
+    void BringBack()                                                     // the tray's Open / a second start
+    {
+        if (!Visible) Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+        WakePage();
+    }
+
+    void WakePage()                                                      // the page inside: visible and painted again
+    {
+        try { web.Visible = false; web.Visible = true; web.Invalidate(); web.Focus(); } catch { }
     }
 
     void Post(string msg) { try { if (web.CoreWebView2 != null) web.CoreWebView2.PostWebMessageAsString(msg); } catch { } }
@@ -305,7 +334,15 @@ class MicLabWindow : Form
             if (!first)    // already open: bring it to the front
             {
                 var h = FindWindow(null, Name_);
-                if (h != IntPtr.Zero) { ShowWindow(h, 9); SetForegroundWindow(h); }
+                if (h != IntPtr.Zero)
+                {
+                    int pid; GetWindowThreadProcessId(h, out pid);
+                    try { AllowSetForegroundWindow(pid); } catch { }      // this start was the click: let it come forward
+                    if (ShowMsg == 0 || !PostMessage(h, ShowMsg, IntPtr.Zero, IntPtr.Zero))
+                    {
+                        ShowWindow(h, IsIconic(h) ? 9 : 5); SetForegroundWindow(h);   // (an older window: the old way)
+                    }
+                }
                 return 0;
             }
             Application.EnableVisualStyles();

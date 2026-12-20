@@ -255,6 +255,49 @@ class TestFifo(unittest.TestCase):
                 f.read(B)
         self.assertLessEqual(len(f.buf), f.max)
 
+    @staticmethod
+    def sim(f, minutes=5.0, out_fast=0.0, late_every=0, late_ms=0.0, tone=False):
+        """Simulates the mic writing a block every 10.7 ms (sometimes late) and an output whose clock runs
+        out_fast faster. Returns (gaps, the played sound)."""
+        dt_w = B / SR
+        dt_r = B / (SR * (1.0 + out_fast))
+        t_nom, t_r, k, ph, ready = 0.0, 0.0, 0, 0, 0.0
+        played = []
+        end = minutes * 60.0
+        while t_r < end:
+            # a block is ready when the mic has it and the processing before it is done: a slow moment delays that
+            # block, and the ones queued behind it follow straight after (the mic's own clock never slips)
+            arrive = max(ready, t_nom + (late_ms / 1000.0 if late_every and k % late_every == late_every - 1 else 0.0))
+            if arrive <= t_r:
+                x = (np.sin(2 * np.pi * 220 * (np.arange(B) + ph) / SR) * 0.5).astype(np.float32) if tone \
+                    else np.full(B, 0.5, np.float32)
+                ph += B
+                f.write(x)
+                ready = arrive
+                t_nom += dt_w
+                k += 1
+            else:
+                played.append(f.read(B))
+                t_r += dt_r
+        return f.underruns, np.concatenate(played) if played else np.zeros(0)
+
+    def test_no_gaps_when_the_output_clock_runs_fast(self):
+        """Gk7o (20 Dec): stutters while talking - an output a hair faster than the mic used to run dry again and again."""
+        gaps, _ = self.sim(audio.Fifo(), minutes=5, out_fast=0.0015)
+        self.assertEqual(gaps, 0)
+
+    def test_a_slow_moment_costs_at_most_a_gap_or_two(self):
+        f = audio.Fifo()
+        gaps, _ = self.sim(f, minutes=3, late_every=300, late_ms=30.0)      # a 30 ms hiccup every ~3 s
+        self.assertLessEqual(gaps, 2, "the cushion grows after a gap")
+        self.assertLessEqual(f.ms(), 86)
+
+    def test_the_correction_is_smooth(self):
+        _, y = self.sim(audio.Fifo(), minutes=0.5, out_fast=0.002, tone=True)
+        y = y[SR:]                                                       # (after the start)
+        jump = float(np.max(np.abs(np.diff(y))))
+        self.assertLess(jump, 0.5 * 2 * np.pi * 220 / SR * 1.5, "no clicks: never a jump bigger than the tone's own slope")
+
 
 class TestApp(unittest.TestCase):
     @classmethod
@@ -520,3 +563,71 @@ class TestRelease(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPrivateCable(unittest.TestCase):
+    """20 Dec: a friend in his Discord live heard him twice - the whole-screen share recorded the voice Mic Lab plays
+    into the cable. The cable is opened in WASAPI exclusive mode (past Windows' mixer), the shared way if refused."""
+
+    class FakeSd:
+        def __init__(self, refuse_exclusive=False):
+            self.refuse, self.opened = refuse_exclusive, []
+
+        class WasapiSettings:
+            def __init__(self, exclusive=False, auto_convert=False):
+                self.exclusive = exclusive
+
+        def query_hostapis(self, i=None):
+            h = [{"name": "Windows WASAPI", "default_input_device": 0, "default_output_device": 1}]
+            return h if i is None else h[i]
+
+        def query_devices(self, dev=None):
+            d = [{"name": "Microphone (Test)", "hostapi": 0, "max_input_channels": 1, "max_output_channels": 0},
+                 {"name": "CABLE Input (VB-Audio Virtual Cable)", "hostapi": 0, "max_input_channels": 0,
+                  "max_output_channels": 2}]
+            return d if dev is None else d[dev]
+
+        def _stream(self, kind, **kw):
+            ex = bool(kw.get("extra_settings") and kw["extra_settings"].exclusive)
+            if ex and self.refuse:
+                raise RuntimeError("Invalid device [PaErrorCode -9996]")
+            sd = self
+
+            class S:
+                def start(self_):
+                    sd.opened.append((kind, kw["device"], ex, kw["channels"]))
+
+                def stop(self_):
+                    pass
+
+                def close(self_):
+                    pass
+            return S()
+
+        def InputStream(self, **kw):
+            return self._stream("in", **kw)
+
+        def OutputStream(self, **kw):
+            return self._stream("out", **kw)
+
+    def open_both(self, refuse):
+        sd = self.FakeSd(refuse)
+        logs = []
+        e = audio.Engine.__new__(audio.Engine)
+        e.streams, e.log = [], logs.append
+        e.status = {"private": None}
+        e._open(sd, "in", 0, None)
+        e._open(sd, "out", 1, None, private=True)
+        return sd.opened, e.status["private"], logs
+
+    def test_cable_is_exclusive(self):
+        opened, private, logs = self.open_both(refuse=False)
+        self.assertEqual(opened, [("in", 0, False, 1), ("out", 1, True, 2)], "the mic shared, the cable exclusive")
+        self.assertTrue(private)
+        self.assertTrue(any("can't pick up" in m for m in logs))
+
+    def test_refused_exclusive_falls_back_to_shared(self):
+        opened, private, logs = self.open_both(refuse=True)
+        self.assertEqual(opened[-1], ("out", 1, False, 2))
+        self.assertFalse(private)
+        self.assertTrue(any("refused" in m for m in logs))

@@ -20,31 +20,73 @@ CABLE_MIC_HINTS = ("cable output", "cable out 16", "voicemeeter out", "voicemeet
 
 
 class Fifo:
-    def __init__(self, target_blocks=2, max_blocks=8):
+    """Finished sound waiting for one output device. 20 Dec (Gk7o heard stutters while talking on default settings):
+    it used to keep ~21 ms ready, and when it ran dry - a slow moment on that PC, or the output's clock running a hair
+    faster than the mic's - it played nothing until it refilled: an audible gap in the middle of words. Now:
+      - it starts with 3 blocks (32 ms) and grows by a block after any gap (up to 8 = 85 ms), so each PC finds its safe size
+      - the two clocks are kept together by reading a tiny bit more or less (at most 0.2 %, inaudible) instead of skipping
+      - a gap that still happens fades out and back in (no hard cut, no click)"""
+    MAX_STRETCH = 0.002
+
+    def __init__(self, target_blocks=3, max_blocks=12):
         self.buf = np.zeros(0, np.float32)
         self.lock = threading.Lock()
         self.target = target_blocks * BLOCK
         self.max = max_blocks * BLOCK
         self.primed = False
         self.underruns = 0
+        self.fade_in = False
+        self.last = np.zeros(1, np.float32)          # the last sample played (a gap fades out from it)
+        self.level = float(self.target)              # smoothed fill level, for the clock correction
 
     def write(self, x):
         with self.lock:
             self.buf = np.concatenate([self.buf, x])
-            if len(self.buf) > self.max:                   # the output fell behind: drop the oldest
+            if len(self.buf) > self.max:                   # the output fell far behind: drop the oldest
                 self.buf = self.buf[-self.target:]
             if len(self.buf) >= self.target:
                 self.primed = True
 
     def read(self, n):
         with self.lock:
-            if not self.primed or len(self.buf) < n:
-                if self.primed:
+            if not self.primed or len(self.buf) < n + 2:
+                out = np.zeros(n, np.float32)
+                if self.primed:                            # ran dry: fade out what's left, then wait for a refill
                     self.underruns += 1
                     self.primed = False
-                return np.zeros(n, np.float32)
-            out, self.buf = self.buf[:n], self.buf[n:]
+                    self.target = min(self.target + BLOCK, 8 * BLOCK)      # this PC needs a bigger cushion
+                    k = len(self.buf)
+                    if k:
+                        out[:k] = self.buf * np.linspace(1.0, 0.0, k, dtype=np.float32)
+                    else:
+                        f = min(n, 96)
+                        out[:f] = float(self.last[-1]) * np.linspace(1.0, 0.0, f, dtype=np.float32)
+                    self.buf = np.zeros(0, np.float32)
+                    self.fade_in = True
+                    self.last = out[-1:]
+                return out
+            # keep the fill level at the target: read up to 0.2 % more (too full) or less (running low)
+            self.level += (len(self.buf) - self.level) * 0.02
+            err = (self.level - self.target) / self.target
+            ratio = 1.0 + max(-self.MAX_STRETCH, min(self.MAX_STRETCH, err * 0.01))
+            m = n * ratio
+            mi = int(np.ceil(m)) + 1
+            if abs(ratio - 1.0) < 1e-6 or len(self.buf) < mi:
+                out, self.buf = self.buf[:n].copy(), self.buf[n:]
+            else:
+                pos = np.arange(n, dtype=np.float64) * (m / n)
+                out = np.interp(pos, np.arange(mi), self.buf[:mi]).astype(np.float32)
+                adv = int(round(m))
+                self.buf = self.buf[adv:]
+            if self.fade_in:                               # back after a gap: fade in over ~2 ms
+                f = min(n, 96)
+                out[:f] *= np.linspace(0.0, 1.0, f, dtype=np.float32)
+                self.fade_in = False
+            self.last = out[-1:]
             return out
+
+    def ms(self):
+        return round(1000.0 * self.target / SR)
 
 
 def _sd():
@@ -125,7 +167,7 @@ class Engine:
         self.last_in = 0.0
         self.started_at = 0.0
         self.status = {"running": False, "error": "", "input": "", "cable": "", "monitor": "", "cpu": 0.0,
-                       "overloads": 0}
+                       "overloads": 0, "private": None}
         self.worker = threading.Thread(target=self._work, daemon=True)
         self._stop = False
         self.worker.start()
@@ -133,6 +175,7 @@ class Engine:
     # ----------------------------------------------------------------- processing thread
     def _work(self):
         busy, n = 0.0, 0
+        worst, logged, last_gaps = 0.0, time.monotonic(), 0
         while not self._stop:
             try:
                 x = self.q.get(timeout=0.5)
@@ -148,10 +191,19 @@ class Engine:
             if self.chain.s.get("monitor"):
                 self.mon_fifo.write(y * float(self.chain.s.get("monitor_volume", 0.8)))
             busy += time.perf_counter() - t
+            worst = max(worst, time.perf_counter() - t)
             n += 1
             if n >= 50:
                 self.status["cpu"] = round(100.0 * busy / (n * BLOCK / SR), 1)   # % of real time
                 busy, n = 0.0, 0
+            if time.monotonic() - logged > 60:                       # once a minute: any gaps? (for the log)
+                gaps = self.cable_fifo.underruns + self.mon_fifo.underruns
+                self.status["gaps"] = gaps
+                if gaps != last_gaps or worst > BLOCK / SR:
+                    self.log("sound: %d gaps so far, buffer %d ms, processing %.0f%% of real time, slowest block %.1f ms (limit %.1f), dropped input blocks %d"
+                             % (gaps, self.cable_fifo.ms(), self.status["cpu"], worst * 1000, 1000.0 * BLOCK / SR,
+                                self.status["overloads"]))
+                last_gaps, worst, logged = gaps, 0.0, time.monotonic()
 
     # ----------------------------------------------------------------- callbacks
     def _in_cb(self, indata, frames, t, flags):
@@ -175,26 +227,50 @@ class Engine:
         return cb
 
     # ----------------------------------------------------------------- start / stop
-    def _open(self, sd, kind, dev, cb):
+    def _open(self, sd, kind, dev, cb, private=False):
+        """private (the virtual mic's cable): WASAPI exclusive mode first - 20 Dec, a friend in his Discord live heard
+        him twice: a whole-screen share records every app's sound, and the voice Mic Lab plays into the cable is app
+        sound to Windows. In exclusive mode it goes to the cable directly, past Windows' mixer, where screen shares
+        listen - so they can't pick it up. If the cable refuses (format, or another app holds it), the shared way."""
         info = sd.query_devices(dev)
         api = _wasapi_index(sd)
-        extra = None
-        if api is not None and info["hostapi"] == api:
+        wasapi = api is not None and info["hostapi"] == api
+        tries = []
+        if private and wasapi:
+            for ch_ in (2, 1):
+                tries.append(("exclusive", ch_, lambda: sd.WasapiSettings(exclusive=True)))
+        tries.append(("shared", None, (lambda: sd.WasapiSettings(auto_convert=True)) if wasapi else (lambda: None)))
+        err = None
+        for mode, ch_, mk in tries:
             try:
-                extra = sd.WasapiSettings(auto_convert=True)   # Windows converts the rate (44.1 kHz mics etc.)
-            except TypeError:
-                extra = None
-        if kind == "in":
-            ch = min(2, int(info["max_input_channels"])) or 1
-            s = sd.InputStream(device=dev, samplerate=SR, blocksize=BLOCK, channels=ch, dtype="float32",
-                               latency="low", callback=cb, extra_settings=extra)
-        else:
-            ch = min(2, int(info["max_output_channels"])) or 1
-            s = sd.OutputStream(device=dev, samplerate=SR, blocksize=BLOCK, channels=ch, dtype="float32",
-                                latency="low", callback=cb, extra_settings=extra)
-        s.start()
-        self.streams.append(s)
-        return info["name"]
+                try:
+                    extra = mk()                                # Windows converts the rate (44.1 kHz mics etc.)
+                except TypeError:
+                    extra = None
+                if kind == "in":
+                    ch = min(2, int(info["max_input_channels"])) or 1
+                    s = sd.InputStream(device=dev, samplerate=SR, blocksize=BLOCK, channels=ch, dtype="float32",
+                                       latency="low", callback=cb, extra_settings=extra)
+                else:
+                    ch = ch_ or (min(2, int(info["max_output_channels"])) or 1)
+                    if ch > int(info["max_output_channels"]):
+                        continue
+                    s = sd.OutputStream(device=dev, samplerate=SR, blocksize=BLOCK, channels=ch, dtype="float32",
+                                        latency="low", callback=cb, extra_settings=extra)
+                s.start()
+            except Exception as e:
+                err = e
+                if mode == "exclusive":
+                    self.log("cable: exclusive mode refused (%s) - %s" % (str(e)[:120], "trying mono" if ch_ == 2 else "the shared way"))
+                    continue
+                raise
+            self.streams.append(s)
+            if private:
+                self.status["private"] = mode == "exclusive"
+                self.log("cable: %s mode%s" % (mode, " - screen shares can't pick up your voice" if mode == "exclusive"
+                                                     else " - a whole-screen share in Discord may pick up your voice"))
+            return info["name"]
+        raise err or RuntimeError("no way to open %s" % info["name"])
 
     def stop(self):
         with self.lock:
@@ -249,7 +325,7 @@ class Engine:
                 return self.status
             if cable is not None:
                 try:
-                    self.status["cable"] = self._open(sd, "out", cable["id"], self._out_cb(self.cable_fifo))
+                    self.status["cable"] = self._open(sd, "out", cable["id"], self._out_cb(self.cable_fifo), private=True)
                 except Exception as e:
                     self.status["error"] = "cable_failed: %s" % e
                     self.log(self.status["error"])
