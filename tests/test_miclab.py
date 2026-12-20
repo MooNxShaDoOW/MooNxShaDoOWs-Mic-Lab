@@ -107,7 +107,7 @@ class TestChain(unittest.TestCase):
         c.apply(input_gain=24, output_gain=12)
         x = np.clip(np.random.default_rng(5).standard_normal(SR * 2) * .8, -1, 1).astype(np.float32)
         y = run(c, x)
-        self.assertLessEqual(float(np.max(np.abs(y))), dsp.undb(-1.0) + 1e-4)
+        self.assertLessEqual(float(np.max(np.abs(y))), dsp.undb(dsp.Leveler.CEILING_DB) + 1e-4)
         self.assertGreater(c.stats["clips"], 0, "clips on the way in are counted for the warning")
         c.apply(mute=True)
         y = run(c, x[:SR])
@@ -242,7 +242,7 @@ class TestMicQuality(unittest.TestCase):
         y = run(c, v)
         self.assertLess((time.perf_counter() - t) / (len(v) // B) * 1000, 6.0)
         self.assertTrue(np.all(np.isfinite(y)))
-        self.assertLessEqual(float(np.max(np.abs(y))), dsp.undb(-1.0) + 1e-4)
+        self.assertLessEqual(float(np.max(np.abs(y))), dsp.undb(dsp.Leveler.CEILING_DB) + 1e-4)
         self.assertGreater(level(y[SR * 3:]), -30)
 
 
@@ -610,6 +610,16 @@ class TestPrivateCable(unittest.TestCase):
         def OutputStream(self, **kw):
             return self._stream("out", **kw)
 
+    def setUp(self):
+        self._ex = audio.EXCLUSIVE_CABLE
+        audio.EXCLUSIVE_CABLE = True                                    # (the code path, when turned on)
+
+    def tearDown(self):
+        audio.EXCLUSIVE_CABLE = self._ex
+
+    def test_off_by_default(self):
+        self.assertFalse(self._ex, "exclusive mode made a robot voice on a real PC")
+
     def open_both(self, refuse):
         sd = self.FakeSd(refuse)
         logs = []
@@ -631,3 +641,23 @@ class TestPrivateCable(unittest.TestCase):
         self.assertEqual(opened[-1], ("out", 1, False, 2))
         self.assertFalse(private)
         self.assertTrue(any("refused" in m for m in logs))
+
+
+class TestHeadroom(unittest.TestCase):
+    """20 Dec: his voice sat on the limiter (crest 8.5 dB, ceiling hit 8 % of the time) - unsteady and clipped after encoding."""
+
+    def test_a_normal_voice_rarely_touches_the_limiter(self):
+        rng = np.random.default_rng(3)
+        lv = dsp.Leveler()
+        hits = total = 0
+        for k in range(int(20 * SR / B)):
+            t = (np.arange(B) + k * B) / SR
+            syll = 0.5 + 0.5 * np.sin(2 * np.pi * 4 * t) ** 2                 # syllables
+            x = (0.05 * syll * (np.sin(2 * np.pi * 130 * t) + 0.5 * np.sin(2 * np.pi * 260 * t))
+                 * (1 + 3.0 * (rng.random(B) < 0.002))).astype(np.float32)    # a voice with natural peaks
+            y = lv.process(x, True, voice=True)
+            if k > SR * 3 / B:
+                total += 1
+                hits += float(np.max(np.abs(y))) > dsp.undb(dsp.Leveler.CEILING_DB) * 0.97
+        self.assertLess(hits / total, 0.03, "the limiter only for the odd peak")
+        self.assertLessEqual(dsp.Leveler.CEILING_DB, -2.0)

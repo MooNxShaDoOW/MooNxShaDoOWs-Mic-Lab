@@ -422,7 +422,14 @@ class Leveler:
         self.applied = 1.0        # linear gain used at the end of the last block
         self.lim = 1.0
 
-    def process(self, x, auto, target_db=-18.0, trim_db=0.0, voice=False):
+    # 20 Dec (his recording: "not stable enough"): at -18 dBFS his voice's peaks kept hitting the ceiling (8 % of the
+    # time, crest factor 8.5 dB instead of 12-18) - the limiter clamping and letting go made it grainy and unsteady,
+    # and Discord's / a recorder's encoding then clipped it. -21 dBFS and a -2 dBFS ceiling leave the voice room.
+    TARGET_DB = -21.0
+    CEILING_DB = -2.0
+
+    def process(self, x, auto, target_db=None, trim_db=0.0, voice=False):
+        target_db = self.TARGET_DB if target_db is None else target_db
         x = np.asarray(x, np.float32)
         dt = BLOCK / SR
         if auto:
@@ -437,8 +444,8 @@ class Leveler:
         g = undb(self.gain_db + trim_db)
         y = x * np.linspace(self.applied, g, len(x), dtype=np.float32)
         self.applied = g
-        # limiter: -1 dBFS ceiling, instant down, 200 ms back up
-        ceiling = undb(-1.0)
+        # limiter: -2 dBFS ceiling (room for Discord's and recorders' encoding), instant down, 200 ms back up
+        ceiling = undb(self.CEILING_DB)
         peak = float(np.max(np.abs(y))) if len(y) else 0.0
         need = min(1.0, ceiling / peak) if peak > 0 else 1.0
         new = min(need, self.lim + (1.0 - self.lim) * (1 - math.exp(-dt / 0.2)))

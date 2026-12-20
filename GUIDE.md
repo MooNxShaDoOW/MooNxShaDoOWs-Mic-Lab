@@ -106,8 +106,9 @@ Tick **keep my settings** if you might come back. VB-CABLE is separate - remove 
 | **My voice cuts out** | Lower the **Gate**, lower the **Voice cleaner** strength, or raise **Mic boost**. |
 | **Robotic / watery sound** | Turn off Discord's Noise Suppression (two cleaners fight). Lower the cleaner strength a bit. |
 | **Echo** | Use headphones with *Hear yourself*, or turn *Hear yourself* off. |
-| **People in my Discord live hear me twice** | The Mic Lab sends your voice to the virtual mic in Windows' *exclusive mode*, so a whole-screen share can't record it a second time. If your PC refuses exclusive mode (the log says so), share a single window or game instead of the whole screen. Also check Windows Sound settings → Recording → *CABLE Output* → **Listen** → *Listen to this device* is **off**. |
+| **People in my Discord live hear me twice** | When you share your **whole screen** with sound, Discord records your PC's sound and sends your voice again. Share a **single window or game** instead. Also check Windows Sound settings → Recording → *CABLE Output* → **Listen** → *Listen to this device* is **off**. |
 | **Small stutters while I talk** | The Mic Lab keeps the mic's and the virtual mic's clocks together and gives itself a bigger cushion on slower PCs. The log notes any gap once a minute. |
+| **My voice's loudness wobbles** | Fixed: auto-level now leaves more room, so the limiter only catches the odd peak. Want it louder? Raise **Output Volume** a little, not the mic boost. |
 | **The window is blank when opened from the tray** | Fixed - update to the latest version. |
 | **Unplugged my headset** | Plug it back in - the Mic Lab finds it again by itself within a few seconds. |
 | **Window won't open** | Run `Setup.bat` again (it repairs the install). |

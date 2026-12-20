@@ -19,6 +19,11 @@ CABLE_HINTS = ("cable input", "cable in 16", "vb-audio virtual cable", "voicemee
 CABLE_MIC_HINTS = ("cable output", "cable out 16", "voicemeeter out", "voicemeeter aux out", "voicemeeter vaio3 out")
 
 
+# 20 Dec: exclusive mode for the cable made a robot voice on a real PC (5 ms of silence every 21 ms - the cable's
+# sample format didn't match what was written), so the cable stays in Windows' shared mode.
+EXCLUSIVE_CABLE = False
+
+
 class Fifo:
     """Finished sound waiting for one output device. 20 Dec (Gk7o heard stutters while talking on default settings):
     it used to keep ~21 ms ready, and when it ran dry - a slow moment on that PC, or the output's clock running a hair
@@ -236,7 +241,7 @@ class Engine:
         api = _wasapi_index(sd)
         wasapi = api is not None and info["hostapi"] == api
         tries = []
-        if private and wasapi:
+        if private and wasapi and EXCLUSIVE_CABLE:
             for ch_ in (2, 1):
                 tries.append(("exclusive", ch_, lambda: sd.WasapiSettings(exclusive=True)))
         tries.append(("shared", None, (lambda: sd.WasapiSettings(auto_convert=True)) if wasapi else (lambda: None)))
