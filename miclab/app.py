@@ -34,6 +34,10 @@ RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_NAME = "MooNxShaDoOWsMicLab"
 SETTINGS_VERSION = 2
 ACCENTS = ("default", "sunset", "lime", "ice", "gold")      # the same accents as the Beat Lab
+REPO = "MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab"
+RELEASES_API = "https://api.github.com/repos/%s/releases/latest" % REPO
+RELEASES_PAGE = "https://github.com/%s/releases/latest" % REPO
+UPDATE_FILE = os.path.join(ROOT, "user", "update.json")
 
 os.makedirs(DATA, exist_ok=True)
 
@@ -158,6 +162,88 @@ def open_window(port):
 
 
 # --------------------------------------------------------------------------- the app
+def _ver(v):
+    """'v1.0.10' -> (1, 0, 10); anything odd -> ()"""
+    try:
+        return tuple(int(x) for x in str(v).strip().lstrip("vV").split("-")[0].split("."))
+    except ValueError:
+        return ()
+
+
+class Updates:
+    """22 Dec: tells you when a newer Mic Lab is on GitHub. Kept light on purpose: ONE small request (about 3 KB), at
+    most once a day, a minute after start, in a thread that sleeps the rest of the time - no downloads, nothing
+    installed for you. The answer is remembered in user/update.json, so restarting doesn't ask again. Off switch in
+    Setup; 'Later' hides that one version."""
+
+    DAY = 24 * 3600
+
+    def __init__(self, quit_event):
+        self.quit_event = quit_event
+        self.info = self._load()
+
+    def _load(self):
+        try:
+            with open(UPDATE_FILE, "r", encoding="utf-8") as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except Exception:
+            return {}
+
+    def _save(self):
+        try:
+            with open(UPDATE_FILE, "w", encoding="utf-8") as f:
+                json.dump(self.info, f)
+        except OSError:
+            pass
+
+    def check_now(self):
+        import urllib.request
+        rq = urllib.request.Request(RELEASES_API, headers={"User-Agent": "MicLab/" + VERSION,
+                                                           "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(rq, timeout=10) as r:
+            d = json.loads(r.read(200000).decode("utf-8", "replace"))
+        tag = str(d.get("tag_name") or "")
+        url = str(d.get("html_url") or "")
+        if not _ver(tag) or not url.startswith("https://github.com/%s/" % REPO):
+            raise ValueError("unexpected answer")
+        self.info.update(checked=time.time(), latest=tag.lstrip("vV"), url=url)
+        self._save()
+        log("updates: latest on GitHub is %s (this is %s)" % (tag, VERSION))
+
+    def run(self):
+        wait = 60.0                                             # never in the way of starting up
+        while not self.quit_event.wait(wait):
+            if self.info.get("off"):
+                wait = 3600.0
+                continue
+            left = self.DAY - (time.time() - float(self.info.get("checked") or 0))
+            if left > 0:
+                wait = min(left, 6 * 3600.0)
+                continue
+            try:
+                self.check_now()
+                wait = self.DAY
+            except Exception as e:                              # offline / GitHub busy: quietly try again later
+                log("updates: couldn't check (%s)" % str(e)[:120])
+                self.info["checked"] = time.time() - self.DAY + 6 * 3600   # try again in 6 h
+                wait = 6 * 3600.0
+
+    def state(self):
+        latest = self.info.get("latest")
+        new = bool(latest and _ver(latest) > _ver(VERSION) and latest != self.info.get("skip") and not self.info.get("off"))
+        return {"available": new, "version": latest if new else "", "on": not self.info.get("off")}
+
+    def set(self, data):
+        if "on" in data:
+            self.info["off"] = not bool(data["on"])
+            if self.info["off"] is False:
+                self.info["checked"] = 0                         # turned back on: check soon
+        if data.get("later"):
+            self.info["skip"] = self.info.get("latest")
+        self._save()
+
+
 class App:
     def __init__(self):
         self.settings = load_settings()
@@ -168,6 +254,7 @@ class App:
         self.tray = None
         self.port = PORT
         self.quit_event = threading.Event()
+        self.updates = Updates(self.quit_event)
         decided = os.path.exists(os.path.join(DATA, "setup_autostart.txt"))     # Setup asked you - leave it as you chose
         if not self.settings.get("autostart_init") and not decided:          # first run: start with Windows
             try:
@@ -222,6 +309,7 @@ class App:
             "defaults": dsp.DEFAULTS,
             "studio": dsp.STUDIO,
             "accents": list(ACCENTS),
+            "update": self.updates.state(),
         }
 
     def set(self, changes):
@@ -381,6 +469,10 @@ def make_handler(app):
                     open_outside(CABLE_URL)
                 elif path == "/api/open_sound_settings":
                     open_outside("ms-settings:sound")
+                elif path == "/api/update":
+                    if data.get("open"):
+                        open_outside(RELEASES_PAGE)               # the release page: notes + the download
+                    app.updates.set(data)
                 elif path == "/api/window_closed":
                     app.window_closed()
                 elif path == "/api/reset_clips":
@@ -469,6 +561,7 @@ def main():
     except Exception:
         log(traceback.format_exc())
     threading.Thread(target=app.watchdog, daemon=True).start()
+    threading.Thread(target=app.updates.run, daemon=True, name="updates").start()
     try:
         app.run_tray(show_window=not tray_only)
     finally:

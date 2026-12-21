@@ -16,6 +16,10 @@ const AR = {
   "Get VB-CABLE": "نزّل VB-CABLE",
   "Check again": "شيّك مرة ثانية",
   "No microphone found": "ما نقدر نسمع المايك",
+  "upd_title": "فيه تحديث جديد",
+  "upd_get": "وش الجديد",
+  "upd_later": "بعدين",
+  "updates_on": "علّمني إذا نزل تحديث (يشيّك على GitHub مرة باليوم)",
   "bt_title": "مايك سماعة بلوتوث",
   "bt_txt": "لما يكون مايك سماعة البلوتوث شغّال، ويندوز يحوّل السماعة لوضع المكالمات، فيصير صوتها مثل الراديو القديم في كل البرامج. إذا عندك مايك ثاني (USB، سلك السماعة، الكاميرا)، اختاره من <b>مايكك</b> تحت.",
   "nomic_txt": "وصّل مايك، وتأكد إن ويندوز يسمح للبرامج تستخدمه: الإعدادات ← الخصوصية والأمان ← الميكروفون ← فعّل <b>السماح لتطبيقات سطح المكتب بالوصول للميكروفون</b>. وبعدها اضغط شيّك مرة ثانية.",
@@ -157,6 +161,10 @@ function draw(st) {
   const micErr = st.status.error === "no_mic" || String(st.status.error).startsWith("mic_failed");
   $("#nomic").classList.toggle("hidden", !micErr);
   $("#btmic").classList.toggle("hidden", !(st.status.running && st.status.handsfree));
+  const up = st.update || {};
+  $("#upd").classList.toggle("hidden", !up.available);
+  txt($("#upd_v"), up.available ? "v" + up.version : "");
+  $("#updates_on").checked = up.on !== false;
   $("#howto").classList.toggle("hidden", !st.cable_found);
   $("#howto").innerHTML = st.cable_kind === "voicemeeter"
     ? (LANG === "ar" ? AR.howto_vm : "Going through Voicemeeter: in Discord or OBS choose <b>Voicemeeter Out B1</b> as the mic (and turn on B1 on the Voicemeeter Input strip).")
@@ -278,6 +286,9 @@ function wire() {
   $("#getcable").onclick = () => api("/api/get_cable", {});
   $$("#rescan, .rescan2").forEach(b => b.onclick = async () => { b.disabled = true; S = await api("/api/rescan", {}); draw(S); b.disabled = false; });
   $("#soundset").onclick = () => api("/api/open_sound_settings", {});
+  $("#upd_get").onclick = async () => { S = await api("/api/update", { open: true }); draw(S); };
+  $("#upd_later").onclick = async () => { S = await api("/api/update", { later: true }); draw(S); };
+  $("#updates_on").onchange = async e => { S = await api("/api/update", { on: e.target.checked }); draw(S); };
   $("#quit").onclick = async () => { await api("/api/quit", {}); if (HOST) host("exit"); else window.close(); };
   $("#lang").onclick = () => { LANG = LANG === "ar" ? "en" : "ar"; set("lang", LANG); translate(); };
   $("#tb-lang").onclick = () => $("#lang").click();

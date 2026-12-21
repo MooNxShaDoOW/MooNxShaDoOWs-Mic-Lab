@@ -171,3 +171,7 @@ body.native.inactive .tbar { background: #0d0d13; }
 body.native.inactive .tb-brand, body.native.inactive .tb-ctl button { opacity: .55; }
 @media (max-width: 560px) { .tb-who { display: none; } }
 @media (max-width: 400px) { .tb-chip span { max-width: 110px; } }
+/* 22 Dec: update banner - small, accent-coloured, one line + two buttons */
+.card.upd { border-color: color-mix(in srgb, var(--a1) 45%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--a1) 14%, var(--card)), var(--card)); }
+.upd-t { margin-bottom: 8px; font-size: 13.5px; }
+.upd-t span { opacity: .75; margin-inline-start: 4px; }

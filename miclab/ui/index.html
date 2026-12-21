@@ -53,6 +53,14 @@
     <button class="ghost rescan2" data-t="Check again">Check again</button>
   </section>
 
+  <section id="upd" class="card upd hidden">
+    <div class="upd-t"><b data-t="upd_title">Update available</b> <span id="upd_v"></span></div>
+    <div class="row">
+      <button id="upd_get" class="primary" data-t="upd_get">See what's new</button>
+      <button id="upd_later" class="ghost" data-t="upd_later">Later</button>
+    </div>
+  </section>
+
   <section id="btmic" class="card warn hidden">
     <h2 data-t="bt_title">Bluetooth headset mic</h2>
     <p data-t="bt_txt">While a Bluetooth headset's mic is in use, Windows puts the headset in call mode, so your headphones sound like an old radio in every app. If you have another mic (USB, the headset's cable, a webcam), choose it in <b>Your mic</b> below.</p>
@@ -174,6 +182,7 @@
     <label class="fld"><span data-t="Microphone">Microphone</span><select id="mic"></select></label>
     <div id="howto" class="note" data-t="howto">In Discord, OBS or your game, choose <b>CABLE Output</b> as the microphone.</div>
     <label class="check"><input type="checkbox" id="autostart"> <span data-t="autostart">Start with Windows (in the tray, next to the clock)</span></label>
+    <label class="check"><input type="checkbox" id="updates_on"> <span data-t="updates_on">Tell me when there's an update (checks GitHub once a day)</span></label>
     <div class="fld"><span data-t="Accent">Accent</span><div id="accents" class="accents"></div></div>
     <div class="row">
       <button id="soundset" class="ghost" data-t="Windows sound settings">Windows sound settings</button>

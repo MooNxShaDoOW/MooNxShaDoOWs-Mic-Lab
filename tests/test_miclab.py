@@ -1013,3 +1013,99 @@ class TestFromTheLog(unittest.TestCase):
     def test_power_call_uses_full_size_handles(self):
         src = open(os.path.join(ROOT, "miclab", "audio.py"), encoding="utf-8").read()
         self.assertIn("GetCurrentProcess.restype = wintypes.HANDLE", src)
+
+
+class TestUpdateCheck(unittest.TestCase):
+    """22 Dec: tell people about new versions on GitHub - lightly."""
+
+    def setUp(self):
+        from miclab import app as A
+        self.A = A
+        self.tmp = os.path.join(HERE, "_upd_tmp.json")
+        self.old_file, A.UPDATE_FILE = A.UPDATE_FILE, self.tmp
+
+    def tearDown(self):
+        self.A.UPDATE_FILE = self.old_file
+        if os.path.exists(self.tmp):
+            os.remove(self.tmp)
+
+    def fake_github(self, tag, url=None):
+        import io
+        A = self.A
+        body = json.dumps({"tag_name": tag, "html_url": url or "https://github.com/%s/releases/tag/%s" % (A.REPO, tag)}).encode()
+        calls = []
+
+        class R(io.BytesIO):
+            def __enter__(s): return s
+            def __exit__(s, *a): return False
+
+        def urlopen(rq, timeout=None):
+            calls.append((rq.full_url, timeout))
+            return R(body)
+        return urlopen, calls
+
+    def test_newer_version_shows_and_later_hides_it(self):
+        import urllib.request
+        A = self.A
+        u = A.Updates(threading.Event())
+        old = urllib.request.urlopen
+        urllib.request.urlopen, calls = self.fake_github("v9.9.9")
+        try:
+            u.check_now()
+        finally:
+            urllib.request.urlopen = old
+        self.assertEqual(calls[0][0], "https://api.github.com/repos/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/releases/latest")
+        self.assertLessEqual(calls[0][1], 10)
+        self.assertEqual(u.state(), {"available": True, "version": "9.9.9", "on": True})
+        self.assertTrue(A.Updates(threading.Event()).state()["available"], "remembered across restarts")
+        u.set({"later": True})
+        self.assertFalse(u.state()["available"], "'Later' hides this version")
+        u.info["latest"] = "10.0.0"
+        self.assertTrue(u.state()["available"], "...but not the next one")
+        u.set({"on": False})
+        self.assertFalse(u.state()["available"])
+        self.assertFalse(u.state()["on"])
+
+    def test_same_or_older_version_says_nothing(self):
+        A = self.A
+        u = A.Updates(threading.Event())
+        for v in (A.VERSION, "1.0.0", "0.9"):
+            u.info = {"latest": v}
+            self.assertFalse(u.state()["available"], v)
+        self.assertGreater(A._ver("1.0.10"), A._ver("1.0.9"), "numbers, not text")
+
+    def test_strange_answers_are_ignored(self):
+        import urllib.request
+        A = self.A
+        u = A.Updates(threading.Event())
+        old = urllib.request.urlopen
+        for tag, url in (("v9.9.9", "https://evil.example/x"), ("latest", None)):
+            urllib.request.urlopen, _ = self.fake_github(tag, url)
+            try:
+                with self.assertRaises(ValueError):
+                    u.check_now()
+            finally:
+                urllib.request.urlopen = old
+        self.assertFalse(u.state()["available"])
+
+    def test_at_most_once_a_day_and_never_at_startup(self):
+        A = self.A
+        src = open(os.path.join(ROOT, "miclab", "app.py"), encoding="utf-8").read()
+        self.assertIn("wait = 60.0", src)
+        self.assertEqual(A.Updates.DAY, 24 * 3600)
+        ev = threading.Event()
+        u = A.Updates(ev)
+        u.info = {"checked": time.time(), "latest": "1.0.0"}
+        called = []
+        u.check_now = lambda: called.append(1)
+        ev.set()                                           # quitting: the thread ends at once
+        u.run()
+        self.assertEqual(called, [])
+
+    def test_window_has_the_banner_in_both_languages(self):
+        ui = open(os.path.join(ROOT, "miclab", "ui", "index.html"), encoding="utf-8").read()
+        js = open(os.path.join(ROOT, "miclab", "ui", "app.js"), encoding="utf-8").read()
+        for k in ('id="upd"', 'id="upd_get"', 'id="upd_later"', 'id="updates_on"'):
+            self.assertIn(k, ui)
+        for k in ('"upd_title"', '"upd_get"', '"upd_later"', '"updates_on"'):
+            self.assertIn(k, js)

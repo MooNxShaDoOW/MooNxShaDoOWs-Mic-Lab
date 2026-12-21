@@ -114,6 +114,7 @@ Tick **keep my settings** if you might come back. VB-CABLE is separate - remove 
 | **No sound after the PC wakes up from sleep** | The Mic Lab checks both your mic and the virtual mic every 2 seconds and reconnects by itself if either went quiet. |
 | **My Bluetooth headphones sound like an old radio** | That's Windows, not the Mic Lab: while a Bluetooth headset's mic is in use, the headset switches to call mode. Use another mic (USB, the headset's cable, a webcam) - the Mic Lab never picks a Bluetooth headset mic for you and warns you if you choose one. |
 | **The first word gets cut** | Fixed: the gate listens about 11 ms ahead, so it's already open when you start talking. |
+| **How do I know there's a new version?** | The Mic Lab checks GitHub once a day and shows a small *Update available* card. *See what's new* opens the release page (notes + download); *Later* hides that version. Turn it off in Setup → *Tell me when there's an update*. It never downloads or installs anything by itself. |
 | **Window won't open** | Run `Setup.bat` again (it repairs the install). |
 | **"Windows cannot find Setup.exe" / Setup.exe vanished** | Your antivirus removed it. Windows Security → Virus & threat protection → **Protection history** → the Setup.exe entry → **Actions → Allow on device**, then run `Setup.bat` again. |
 | **Still stuck** | Open an issue on GitHub and attach `user\log.txt` from the Mic Lab folder. |
