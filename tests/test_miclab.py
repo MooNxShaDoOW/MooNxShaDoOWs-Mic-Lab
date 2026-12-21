@@ -592,6 +592,7 @@ class TestPrivateCable(unittest.TestCase):
             if ex and self.refuse:
                 raise RuntimeError("Invalid device [PaErrorCode -9996]")
             sd = self
+            sd.kw = getattr(sd, "kw", []) + [(kind, kw)]
 
             class S:
                 def start(self_):
@@ -693,3 +694,47 @@ class TestCleanClockSync(unittest.TestCase):
         for hz in (3000, 8000, 14000):
             for faster in (True, False):
                 self.check(hz, faster)
+
+
+
+class TestDeviceHiccups(unittest.TestCase):
+    """21 Dec (his Recording 11: 7 holes of 5-8 ms in 21 s with the Mic Lab's own buffer full): the devices' buffers ran
+    dry because a callback came late. Outputs keep 30 ms in hand, Python's lock changes hands every 1 ms, and late
+    callbacks are counted."""
+
+    def test_outputs_keep_time_in_hand(self):
+        from miclab import audio
+        sd = TestPrivateCable.FakeSd(True)
+        e = audio.Engine.__new__(audio.Engine)
+        e.streams, e.log, e.status = [], (lambda m: None), {"private": None}
+        e._open(sd, "out", 1, None, private=True)
+        outs = [kw for k, kw in sd.kw if k == "out"]
+        self.assertEqual(outs[-1]["latency"], audio.OUT_LATENCY)
+        self.assertGreaterEqual(audio.OUT_LATENCY, 0.02)
+
+    def test_python_hands_over_quickly(self):
+        import sys
+        from miclab import audio, dsp
+        old = sys.getswitchinterval()
+        try:
+            e = audio.Engine(dsp.Chain() if hasattr(dsp, "Chain") else None, log=lambda m: None)
+            self.assertLessEqual(sys.getswitchinterval(), 0.001 + 1e-9)
+            e._stop = True
+        finally:
+            sys.setswitchinterval(old)
+
+    def test_late_callbacks_are_counted(self):
+        from miclab import audio
+        import types
+        f = audio.Fifo()
+        seen = {"calls": 0, "sizes": set(), "under": 0}
+        cb = audio.Engine._out_cb(f, seen)
+        out = np.zeros((B, 1), np.float32)
+        for k in range(3000):
+            cb(out, B, None, types.SimpleNamespace(output_underflow=(k % 1000 == 0)))
+        self.assertEqual(seen["late"], 3, "counted all the time, not only in the first 2000 calls")
+        e = audio.Engine.__new__(audio.Engine)
+        e.status = {}
+        e.last_in, e.q = 0.0, __import__("queue").Queue(maxsize=32)
+        e._in_cb(np.zeros((B, 1), np.float32), B, None, types.SimpleNamespace(input_overflow=True))
+        self.assertEqual(e.status["mic_late"], 1)

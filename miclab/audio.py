@@ -19,6 +19,14 @@ CABLE_HINTS = ("cable input", "cable in 16", "vb-audio virtual cable", "voicemee
 CABLE_MIC_HINTS = ("cable output", "cable out 16", "voicemeeter out", "voicemeeter aux out", "voicemeeter vaio3 out")
 
 
+# 21 Dec (his Recording 11: 7 holes of 5-8 ms in 21 s - the voice cut to silence and back instantly, while the Mic Lab's
+# own buffer never ran dry): the sound devices' own buffers ran dry. Their callbacks need Python's lock, and with
+# 'low' latency the device kept only a few ms in hand - a busy moment in the processing thread (slowest block 19 ms)
+# made a callback late and Windows played silence. Now the outputs keep 30 ms in hand, Python hands its lock over
+# every 1 ms instead of 5, and every device hiccup is counted for the log.
+OUT_LATENCY = 0.03
+SWITCH_INTERVAL = 0.001
+
 # 20 Dec: exclusive mode for the cable made a robot voice on a real PC (5 ms of silence every 21 ms - the cable's
 # sample format didn't match what was written), so the cable stays in Windows' shared mode.
 EXCLUSIVE_CABLE = False
@@ -198,6 +206,11 @@ class Engine:
                        "overloads": 0, "private": None}
         self.worker = threading.Thread(target=self._work, daemon=True)
         self._stop = False
+        try:
+            import sys as _sys
+            _sys.setswitchinterval(SWITCH_INTERVAL)   # the sound callbacks get Python's lock within 1 ms (was 5)
+        except Exception:
+            pass
         self.worker.start()
 
     # ----------------------------------------------------------------- processing thread
@@ -225,17 +238,24 @@ class Engine:
                 self.status["cpu"] = round(100.0 * busy / (n * BLOCK / SR), 1)   # % of real time
                 busy, n = 0.0, 0
             if time.monotonic() - logged > 60:                       # once a minute: any gaps? (for the log)
-                gaps = self.cable_fifo.underruns + self.mon_fifo.underruns
+                late = (getattr(self, "cable_seen", None) or {}).get("late", 0) + self.status.get("mic_late", 0) \
+                    + ((getattr(self, "mon_seen", None) or {}).get("late", 0) if self.chain.s.get("monitor") else 0)
+                gaps = self.cable_fifo.underruns + self.mon_fifo.underruns + late
                 self.status["gaps"] = gaps
                 if gaps != last_gaps or worst > BLOCK / SR:
-                    self.log("sound: %d gaps so far, buffer %d ms, processing %.0f%% of real time, slowest block %.1f ms (limit %.1f), dropped input blocks %d"
-                             % (gaps, self.cable_fifo.ms(), self.status["cpu"], worst * 1000, 1000.0 * BLOCK / SR,
+                    self.log("sound: %d gaps so far (late device callbacks: virtual mic %d, headphones %d, mic %d), buffer %d ms, "
+                             "processing %.0f%% of real time, slowest block %.1f ms (limit %.1f), dropped input blocks %d"
+                             % (gaps, (getattr(self, "cable_seen", None) or {}).get("late", 0),
+                                (getattr(self, "mon_seen", None) or {}).get("late", 0), self.status.get("mic_late", 0),
+                                self.cable_fifo.ms(), self.status["cpu"], worst * 1000, 1000.0 * BLOCK / SR,
                                 self.status["overloads"]))
                 last_gaps, worst, logged = gaps, 0.0, time.monotonic()
 
     # ----------------------------------------------------------------- callbacks
     def _in_cb(self, indata, frames, t, flags):
         self.last_in = time.monotonic()
+        if getattr(flags, "input_overflow", False):                  # the mic's sound was lost: this callback came late
+            self.status["mic_late"] = self.status.get("mic_late", 0) + 1
         x = indata.mean(axis=1) if indata.shape[1] > 1 else indata[:, 0]
         x = np.ascontiguousarray(x, np.float32)
         # PortAudio usually hands us exactly BLOCK frames; re-chunk if not
@@ -250,10 +270,13 @@ class Engine:
     @staticmethod
     def _out_cb(fifo, seen=None):
         def cb(outdata, frames, t, flags):
-            if seen is not None and seen["calls"] < 2000:           # what the device really asks for (for the log)
-                seen["calls"] += 1
-                seen["sizes"].add(int(frames))
-                seen["under"] += bool(getattr(flags, "output_underflow", False))
+            if seen is not None:
+                if getattr(flags, "output_underflow", False):        # the device played silence: a callback came late
+                    seen["late"] = seen.get("late", 0) + 1
+                if seen["calls"] < 2000:                             # what the device really asks for (for the log)
+                    seen["calls"] += 1
+                    seen["sizes"].add(int(frames))
+                    seen["under"] += bool(getattr(flags, "output_underflow", False))
             y = fifo.read(frames)
             outdata[:] = y[:, None]
         return cb
@@ -290,7 +313,7 @@ class Engine:
                     # exclusive: let the cable pick its own block size (PortAudio's re-chunking between our 512 and
                     # the driver's own period is the likely cause of the 20 Dec robot voice: 5.4 ms holes every 21.3 ms)
                     s = sd.OutputStream(device=dev, samplerate=SR, blocksize=0 if mode == "exclusive" else BLOCK,
-                                        channels=ch, dtype="float32", latency=0.03 if mode == "exclusive" else "low",
+                                        channels=ch, dtype="float32", latency=OUT_LATENCY,
                                         callback=cb, extra_settings=extra)
                 s.start()
             except Exception as e:
@@ -371,7 +394,8 @@ class Engine:
                     self.log(self.status["error"])
             if mon is not None:
                 try:
-                    self.status["monitor"] = self._open(sd, "out", mon, self._out_cb(self.mon_fifo))
+                    self.mon_seen = {"calls": 0, "sizes": set(), "under": 0}
+                    self.status["monitor"] = self._open(sd, "out", mon, self._out_cb(self.mon_fifo, self.mon_seen))
                 except Exception as e:
                     self.log("monitor failed: %s" % e)
             self.status["running"] = True
