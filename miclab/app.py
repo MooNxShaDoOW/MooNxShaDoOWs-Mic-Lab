@@ -474,12 +474,23 @@ def main():
     finally:
         # 22 Dec: after Quit a bare "Python" stayed in Task Manager - closing a device stream can hang inside the
         # driver. Clean up in the background and leave for sure within 3 s, so nothing keeps the mic or the cable.
+        # 22 Dec ("after Quit I have to open it, see 'engine starting', close it and open it again"): the old
+        # program still answered while it was closing its devices, so the next start talked to it and waited.
+        # Stop answering FIRST and forget the port - a new start then starts a fresh engine straight away.
+        try:
+            srv.shutdown()
+            srv.server_close()
+        except Exception:
+            pass
+        try:
+            os.remove(PORT_FILE)
+        except OSError:
+            pass
         done = threading.Event()
 
         def _close():
             try:
                 app.shutdown()
-                srv.shutdown()
             finally:
                 done.set()
         threading.Thread(target=_close, daemon=True).start()

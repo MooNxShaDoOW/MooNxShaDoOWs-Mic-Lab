@@ -1006,6 +1006,9 @@ class TestFromTheLog(unittest.TestCase):
         src = open(os.path.join(ROOT, "miclab", "app.py"), encoding="utf-8").read()
         self.assertIn("done.wait(3.0)", src)
         self.assertIn("os._exit(0)", src)
+        q = src[src.index("app.run_tray(show_window"):]
+        self.assertLess(q.index("srv.shutdown()"), q.index("app.shutdown()"), "stop answering before closing devices")
+        self.assertLess(q.index("os.remove(PORT_FILE)"), q.index("app.shutdown()"))
 
     def test_power_call_uses_full_size_handles(self):
         src = open(os.path.join(ROOT, "miclab", "audio.py"), encoding="utf-8").read()
