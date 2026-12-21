@@ -752,3 +752,103 @@ class TestSetupKeepsGoing(unittest.TestCase):
             i = part.index(what)
             self.assertGreater(part.rfind("try", 0, i), part.rfind("}", 0, part.rfind("try", 0, i)) - 1, what)
             self.assertIn("catch (Exception e)", part[i:i + 1400], what + " has its own catch")
+
+
+
+class TestKernelCable(unittest.TestCase):
+    """21 Dec, Option C: kernel streaming (WDM-KS) straight into VB-CABLE's driver, past the mixer screen shares record."""
+
+    class Sd(TestPrivateCable.FakeSd):
+        def __init__(self, ks_ok=True):
+            super().__init__(False)
+            self.ks_ok = ks_ok
+
+        def query_hostapis(self, i=None):
+            h = [{"name": "Windows WASAPI"}, {"name": "Windows WDM-KS"}]
+            return h if i is None else h[i]
+
+        def query_devices(self, dev=None):
+            d = [{"name": "Microphone (Test)", "hostapi": 0, "max_input_channels": 1, "max_output_channels": 0},
+                 {"name": "CABLE Input (VB-Audio Virtual Cable)", "hostapi": 0, "max_input_channels": 0, "max_output_channels": 2},
+                 {"name": "Output (Voicemeeter Point 1)", "hostapi": 1, "max_input_channels": 0, "max_output_channels": 2},
+                 {"name": "Output (VB-Audio Point)", "hostapi": 1, "max_input_channels": 0, "max_output_channels": 2}]
+            return d if dev is None else d[dev]
+
+        def _stream(self, kind, **kw):
+            if kw["device"] == 3 and not self.ks_ok:
+                raise RuntimeError("Unanticipated host error [PaErrorCode -9999]")
+            return super()._stream(kind, **kw)
+
+    def run_open(self, ks_ok):
+        from miclab import audio
+        old = audio.KS_CABLE
+        audio.KS_CABLE = True
+        try:
+            sd = self.Sd(ks_ok)
+            logs = []
+            e = audio.Engine.__new__(audio.Engine)
+            e.streams, e.log, e.status = [], logs.append, {"private": None}
+            e._open(sd, "out", 1, None, private=True)
+            return sd.opened, e.status["private"], logs
+        finally:
+            audio.KS_CABLE = old
+
+    def test_kernel_twin_used(self):
+        opened, private, logs = self.run_open(True)
+        self.assertEqual(opened, [("out", 3, False, 2)], "VB-CABLE's kernel pin (VB-Audio Point), never Voicemeeter's")
+        self.assertTrue(private)
+        self.assertTrue(any("kernel mode" in m for m in logs))
+
+    def test_refused_falls_back(self):
+        opened, private, logs = self.run_open(False)
+        self.assertEqual(opened[-1], ("out", 1, False, 2), "the normal way when the driver refuses")
+        self.assertFalse(private)
+        self.assertTrue(any("kernel streaming refused" in m for m in logs))
+
+    def test_on_by_default(self):
+        from miclab import audio
+        self.assertTrue(audio.KS_CABLE, "tested on his PC: clean voice, heard once in a whole-screen share")
+        self.assertFalse(audio.EXCLUSIVE_CABLE, "exclusive mode chopped the voice twice")
+
+    def check(self, arrives):
+        from miclab import audio
+        import types
+        e = audio.Engine.__new__(audio.Engine)
+        logs, restarted = [], []
+        e.log, e.status = logs.append, {"running": True}
+        e.start = lambda *a: restarted.append(a)
+        e._last_start = ("Mic", None)
+        seen = {"check": True, "sent": 0}
+
+        class Sd:
+            def InputStream(self_, callback=None, **kw):
+                class S:
+                    def start(s2):
+                        def feed():
+                            for _ in range(60):
+                                seen["sent"] += 1
+                                callback(np.full((B, 1), 0.05 if arrives else 0.0, np.float32), B, None, None)
+                                time.sleep(0.002)
+                        threading.Thread(target=feed, daemon=True).start()
+
+                    def stop(s2):
+                        pass
+
+                    def close(s2):
+                        pass
+                return S()
+        e._check_kernel(Sd(), {"id": 5, "name": "CABLE Output (VB-Audio Virtual Cable)"}, seen, need=40, wait=5)
+        time.sleep(0.1)
+        return e, logs, restarted
+
+    def test_voice_arrives(self):
+        e, logs, restarted = self.check(True)
+        self.assertTrue(any("checked" in m for m in logs))
+        self.assertFalse(getattr(e, "no_kernel", False))
+        self.assertEqual(restarted, [])
+
+    def test_silence_falls_back(self):
+        e, logs, restarted = self.check(False)
+        self.assertTrue(e.no_kernel, "the wrong door on this PC: never kernel mode again this session")
+        self.assertEqual(restarted, [("Mic", None)], "restarted the normal way")
+        self.assertTrue(any("stayed silent" in m for m in logs))

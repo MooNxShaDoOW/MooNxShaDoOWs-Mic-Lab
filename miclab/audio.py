@@ -130,6 +130,36 @@ def _sd():
     return sd
 
 
+# 21 Dec (Option C - a friend in a whole-screen Discord share heard his voice twice): kernel streaming (WDM-KS) hands
+# the voice straight to VB-CABLE's driver, past the Windows sound mixer that screen shares listen to - like Voicemeeter's
+# own routing. Tested on MooNxShaDoOW's PC (Recording 18 clean; his friend heard him once in a whole-screen share; WASAPI
+# exclusive mode had chopped the voice twice). On every PC: the normal way if the driver refuses, and a check that the
+# voice really arrives at the virtual mic's other end (else the normal way too).
+KS_CABLE = True
+
+
+def _ks_twin(sd, name):
+    """The same device under the WDM-KS host API (kernel streaming names differ - matched on VB-Audio's cable)."""
+    ks = next((i for i, h in enumerate(sd.query_hostapis()) if "wdm-ks" in h["name"].lower()), None)
+    if ks is None:
+        return None, []
+    outs = [(i, d["name"]) for i, d in enumerate(sd.query_devices()) if d["hostapi"] == ks and d["max_output_channels"] > 0]
+    want = name.lower()
+    low = [(i, n.lower()) for i, n in outs]
+    if "vb-audio virtual cable" in want:
+        for i, n in low:                                     # named like the WASAPI one
+            if "vb-audio virtual cable" in n:
+                return i, outs
+        for i, n in low:                                     # VB-CABLE's kernel pin is "Output (VB-Audio Point)" on
+            if "vb-audio point" in n and "voicemeeter" not in n:      # MooNxShaDoOW's PC (Voicemeeter's are "Voicemeeter Point N")
+                return i, outs
+    key = want.split("(")[0].strip()
+    for i, n in low:
+        if key and key in n and "voicemeeter" not in n:
+            return i, outs
+    return None, outs
+
+
 def _wasapi_index(sd):
     for i, h in enumerate(sd.query_hostapis()):
         if "wasapi" in h["name"].lower():
@@ -204,6 +234,7 @@ class Engine:
         self.started_at = 0.0
         self.status = {"running": False, "error": "", "input": "", "cable": "", "monitor": "", "cpu": 0.0,
                        "overloads": 0, "private": None}
+        self.mode = ""
         self.worker = threading.Thread(target=self._work, daemon=True)
         self._stop = False
         try:
@@ -279,6 +310,9 @@ class Engine:
                     seen["under"] += bool(getattr(flags, "output_underflow", False))
             y = fifo.read(frames)
             outdata[:] = y[:, None]
+            if seen is not None and seen.get("check"):              # kernel-mode check: is the voice going out?
+                if float(np.sqrt(np.mean(y * y))) > 0.006:            # about -45 dBFS: talking
+                    seen["sent"] = seen.get("sent", 0) + 1
         return cb
 
     # ----------------------------------------------------------------- start / stop
@@ -291,12 +325,24 @@ class Engine:
         api = _wasapi_index(sd)
         wasapi = api is not None and info["hostapi"] == api
         tries = []
+        if private and KS_CABLE and kind == "out" and not getattr(self, "no_kernel", False):
+            try:
+                ks_dev, outs = _ks_twin(sd, info["name"])
+            except Exception as e:
+                ks_dev, outs = None, []
+                self.log("cable: kernel streaming lookup failed (%s)" % str(e)[:120])
+            if ks_dev is not None:
+                tries.append(("kernel", None, (lambda: None), ks_dev))
+                self.log("cable: kernel streaming to %s (of: %s)" % (sd.query_devices(ks_dev)["name"], "; ".join(n for _i, n in outs)[:1500]))
+            else:
+                self.log("cable: no kernel streaming twin for %s (WDM-KS outputs: %s)" % (info["name"], "; ".join(n for _i, n in outs)[:1500]))
         if private and wasapi and EXCLUSIVE_CABLE:
             for ch_ in (2, 1):
-                tries.append(("exclusive", ch_, lambda: sd.WasapiSettings(exclusive=True)))
-        tries.append(("shared", None, (lambda: sd.WasapiSettings(auto_convert=True)) if wasapi else (lambda: None)))
+                tries.append(("exclusive", ch_, lambda: sd.WasapiSettings(exclusive=True), dev))
+        tries.append(("shared", None, (lambda: sd.WasapiSettings(auto_convert=True)) if wasapi else (lambda: None), dev))
         err = None
-        for mode, ch_, mk in tries:
+        for mode, ch_, mk, dev_ in tries:
+            info_ = info if dev_ == dev else sd.query_devices(dev_)
             try:
                 try:
                     extra = mk()                                # Windows converts the rate (44.1 kHz mics etc.)
@@ -307,12 +353,12 @@ class Engine:
                     s = sd.InputStream(device=dev, samplerate=SR, blocksize=BLOCK, channels=ch, dtype="float32",
                                        latency="low", callback=cb, extra_settings=extra)
                 else:
-                    ch = ch_ or (min(2, int(info["max_output_channels"])) or 1)
-                    if ch > int(info["max_output_channels"]):
+                    ch = ch_ or (min(2, int(info_["max_output_channels"])) or 1)
+                    if ch > int(info_["max_output_channels"]):
                         continue
-                    # exclusive: let the cable pick its own block size (PortAudio's re-chunking between our 512 and
-                    # the driver's own period is the likely cause of the 20 Dec robot voice: 5.4 ms holes every 21.3 ms)
-                    s = sd.OutputStream(device=dev, samplerate=SR, blocksize=0 if mode == "exclusive" else BLOCK,
+                    # exclusive / kernel: let the cable pick its own block size (PortAudio's re-chunking between our 512
+                    # and the driver's own period was the 20 Dec robot voice: 5.4 ms holes every 21.3 ms)
+                    s = sd.OutputStream(device=dev_, samplerate=SR, blocksize=0 if mode in ("exclusive", "kernel") else BLOCK,
                                         channels=ch, dtype="float32", latency=OUT_LATENCY,
                                         callback=cb, extra_settings=extra)
                 s.start()
@@ -321,12 +367,17 @@ class Engine:
                 if mode == "exclusive":
                     self.log("cable: exclusive mode refused (%s) - %s" % (str(e)[:120], "trying mono" if ch_ == 2 else "the shared way"))
                     continue
+                if mode == "kernel":
+                    self.log("cable: kernel streaming refused (%s) - the normal way" % str(e)[:160])
+                    continue
                 raise
             self.streams.append(s)
             if private:
-                self.status["private"] = mode == "exclusive"
-                self.log("cable: %s mode%s" % (mode, " - screen shares can't pick up your voice" if mode == "exclusive"
-                                                     else " - a whole-screen share in Discord may pick up your voice"))
+                self.mode = mode
+                self.status["private"] = mode in ("exclusive", "kernel")
+                self.log("cable: %s mode%s" % (mode, (" (%s)" % info_["name"] if mode == "kernel" else "")
+                                               + (" - screen shares can't pick up your voice" if mode in ("exclusive", "kernel")
+                                                  else " - a whole-screen share in Discord may pick up your voice")))
             return info["name"]
         raise err or RuntimeError("no way to open %s" % info["name"])
 
@@ -346,7 +397,8 @@ class Engine:
         sd = _sd()
         with self.lock:
             self.stop()
-            self.status.update(error="", input="", cable="", monitor="")
+            self.status.update(error="", input="", cable="", monitor="", private=None)
+            self.mode = ""
             devs = list_devices(rescan=rescan)
 
             def pick(items, name, default):
@@ -381,11 +433,17 @@ class Engine:
                 self.log(self.status["error"])
                 self.stop()
                 return self.status
+            self._last_start = (mic_name, monitor_name)
             if cable is not None:
                 try:
                     self.cable_seen = {"calls": 0, "sizes": set(), "under": 0}
                     self.status["cable"] = self._open(sd, "out", cable["id"], self._out_cb(self.cable_fifo, self.cable_seen),
                                                       private=True)
+                    if self.status.get("private") and self.mode == "kernel":
+                        ret = next((d for d in devs["inputs"] if is_cable_mic(d["name"])
+                                    and ("cable" in d["name"].lower()) == ("cable" in cable["name"].lower())), None)
+                        self.cable_seen["check"] = True
+                        threading.Thread(target=self._check_kernel, args=(sd, ret, self.cable_seen), daemon=True).start()
                     seen = self.cable_seen
                     threading.Timer(5.0, lambda: self.log("cable: the device asks for blocks of %s frames, underflows %d (first %d calls)"
                                                           % (sorted(seen["sizes"])[:6], seen["under"], seen["calls"]))).start()
@@ -401,6 +459,45 @@ class Engine:
             self.status["running"] = True
             self.started_at = self.last_in = time.monotonic()
             return self.status
+
+    def _check_kernel(self, sd, ret, seen, need=40, wait=600.0):
+        """Kernel mode on a PC we haven't seen: while you talk, listen at the virtual mic's other end (CABLE Output) and
+        make sure the voice really arrives. Silence there while you talk = the wrong door: back to the normal way."""
+        if ret is None:
+            self.log("cable: kernel mode not checked (no CABLE Output to listen to)")
+            return
+        got = {"loud": 0}
+
+        def cb(indata, frames, t, flags):
+            if float(np.sqrt(np.mean(indata * indata))) > 0.001:      # about -60 dBFS: something arrived
+                got["loud"] += 1
+        try:
+            st = sd.InputStream(device=ret["id"], samplerate=SR, blocksize=BLOCK, channels=1, dtype="float32", callback=cb)
+            st.start()
+        except Exception as e:
+            self.log("cable: kernel mode not checked (%s)" % str(e)[:120])
+            return
+        t0 = time.monotonic()
+        try:
+            while time.monotonic() - t0 < wait and seen.get("check") and self.status.get("running"):
+                time.sleep(0.25)
+                if seen.get("sent", 0) >= need:                     # ~0.5-1 s of talking went out
+                    break
+        finally:
+            try:
+                st.stop()
+                st.close()
+            except Exception:
+                pass
+        if seen.get("sent", 0) < need or not seen.get("check"):
+            return                                                  # you didn't talk yet / stopped - nothing to judge
+        seen["check"] = False
+        if got["loud"] >= max(3, need // 8):
+            self.log("cable: kernel mode checked - your voice reaches the virtual mic")
+            return
+        self.log("cable: kernel mode sent your voice but the virtual mic stayed silent - switching to the normal way")
+        self.no_kernel = True
+        threading.Thread(target=lambda: self.start(*getattr(self, "_last_start", (None, None))), daemon=True).start()
 
     def healthy(self):
         """False when the mic stream has gone quiet at the device level (headset unplugged, driver reset)."""
