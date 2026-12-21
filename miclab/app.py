@@ -472,9 +472,22 @@ def main():
     try:
         app.run_tray(show_window=not tray_only)
     finally:
-        app.shutdown()
-        srv.shutdown()
+        # 22 Dec: after Quit a bare "Python" stayed in Task Manager - closing a device stream can hang inside the
+        # driver. Clean up in the background and leave for sure within 3 s, so nothing keeps the mic or the cable.
+        done = threading.Event()
+
+        def _close():
+            try:
+                app.shutdown()
+                srv.shutdown()
+            finally:
+                done.set()
+        threading.Thread(target=_close, daemon=True).start()
+        if not done.wait(3.0):
+            log("quit: a device didn't close in 3 s - leaving anyway")
         log("quit")
+        if sys.platform == "win32":
+            os._exit(0)
 
 
 if __name__ == "__main__":

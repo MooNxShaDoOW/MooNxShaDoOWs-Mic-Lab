@@ -244,6 +244,12 @@ def no_power_throttling(log=print):
         class PPT(ctypes.Structure):
             _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]
         k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        # 22 Dec: without these types the process handle (-1) was cut to 32 bits and Windows refused both calls
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k32.SetProcessInformation.restype = wintypes.BOOL
+        k32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        k32.SetPriorityClass.restype = wintypes.BOOL
         proc = k32.GetCurrentProcess()
         st = PPT(1, 0x1 | 0x4, 0)            # EXECUTION_SPEED + IGNORE_TIMER_RESOLUTION, both off = never throttled
         ok = bool(k32.SetProcessInformation(proc, 4, ctypes.byref(st), ctypes.sizeof(st)))   # 4 = ProcessPowerThrottling
@@ -464,7 +470,9 @@ class Engine:
                 if default is not None and any(d["id"] == default and not is_virtual(d["name"])
                                                and (not is_handsfree(d["name"]) or not wired) for d in items):
                     return default
-                return (wired or real)[0]["id"] if real else default
+                if real:
+                    return (wired or real)[0]["id"]
+                return default if default is not None and default >= 0 else None   # -1 = Windows has no default now
 
             mic = pick([d for d in devs["inputs"] if not is_cable_mic(d["name"])], mic_name, devs["default_in"])
             if mic is not None and is_cable_mic(sd.query_devices(mic)["name"]):
@@ -474,6 +482,8 @@ class Engine:
             cable = find_cable(devs)
             mon_choices = [d for d in devs["outputs"] if not is_cable(d["name"])]
             mon = pick(mon_choices, monitor_name, devs["default_out"])
+            if mon is not None and mon < 0:
+                mon = None
             if mon is not None and is_cable(sd.query_devices(mon)["name"]):
                 mon = mon_choices[0]["id"] if mon_choices else None
             if mic is None:

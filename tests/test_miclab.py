@@ -981,3 +981,32 @@ class TestStability(unittest.TestCase):
         self.assertGreater(level(y[SR * 3:]), -45, "the quieter mic comes through within a few seconds (was total silence)")
         src = open(os.path.join(ROOT, "miclab", "audio.py"), encoding="utf-8").read()
         self.assertIn("self.chain.new_mic()", src)
+
+
+class TestFromTheLog(unittest.TestCase):
+    """22 Dec, his log after installing the smart gate."""
+
+    def test_mic_gone_for_a_moment_is_not_a_crash(self):
+        """00:01: the QuadCast vanished for a moment, Windows had no default mic (-1), and the reconnect crashed twice
+        (10 s of no voice each time). Now it's simply 'no mic' and the watchdog looks again 2 s later."""
+        from miclab import audio
+        devs = {"inputs": [{"id": 4, "name": "CABLE Output (VB-Audio Virtual Cable)"}], "outputs": [], "default_in": -1, "default_out": -1}
+        old = audio.list_devices
+        audio.list_devices = lambda rescan=False: devs
+        try:
+            e = audio.Engine.__new__(audio.Engine)
+            e.lock, e.streams, e.log, e.chain = threading.RLock(), [], (lambda m: None), types.SimpleNamespace(cleaner=None)
+            e.status = {"running": False}
+            st = e.start()
+            self.assertEqual(st["error"], "no_mic")
+        finally:
+            audio.list_devices = old
+
+    def test_quit_always_leaves(self):
+        src = open(os.path.join(ROOT, "miclab", "app.py"), encoding="utf-8").read()
+        self.assertIn("done.wait(3.0)", src)
+        self.assertIn("os._exit(0)", src)
+
+    def test_power_call_uses_full_size_handles(self):
+        src = open(os.path.join(ROOT, "miclab", "audio.py"), encoding="utf-8").read()
+        self.assertIn("GetCurrentProcess.restype = wintypes.HANDLE", src)
