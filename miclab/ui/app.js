@@ -16,6 +16,8 @@ const AR = {
   "Get VB-CABLE": "نزّل VB-CABLE",
   "Check again": "شيّك مرة ثانية",
   "No microphone found": "ما نقدر نسمع المايك",
+  "bt_title": "مايك سماعة بلوتوث",
+  "bt_txt": "لما يكون مايك سماعة البلوتوث شغّال، ويندوز يحوّل السماعة لوضع المكالمات، فيصير صوتها مثل الراديو القديم في كل البرامج. إذا عندك مايك ثاني (USB، سلك السماعة، الكاميرا)، اختاره من <b>مايكك</b> تحت.",
   "nomic_txt": "وصّل مايك، وتأكد إن ويندوز يسمح للبرامج تستخدمه: الإعدادات ← الخصوصية والأمان ← الميكروفون ← فعّل <b>السماح لتطبيقات سطح المكتب بالوصول للميكروفون</b>. وبعدها اضغط شيّك مرة ثانية.",
   "Your mic": "مايكك",
   "Others hear": "اللي يسمعونه",
@@ -154,6 +156,7 @@ function draw(st) {
   $("#cable").classList.toggle("hidden", !!st.cable_found);
   const micErr = st.status.error === "no_mic" || String(st.status.error).startsWith("mic_failed");
   $("#nomic").classList.toggle("hidden", !micErr);
+  $("#btmic").classList.toggle("hidden", !(st.status.running && st.status.handsfree));
   $("#howto").classList.toggle("hidden", !st.cable_found);
   $("#howto").innerHTML = st.cable_kind === "voicemeeter"
     ? (LANG === "ar" ? AR.howto_vm : "Going through Voicemeeter: in Discord or OBS choose <b>Voicemeeter Out B1</b> as the mic (and turn on B1 on the Voicemeeter Input strip).")

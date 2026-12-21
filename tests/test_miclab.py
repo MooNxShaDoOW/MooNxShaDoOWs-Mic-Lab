@@ -5,6 +5,7 @@ import re
 import shutil
 import sys
 import threading
+import types
 import time
 import unittest
 import urllib.request
@@ -28,8 +29,8 @@ def run(chain_or_obj, x, fn="process"):
     return np.concatenate([f(x[i:i + B]) for i in range(0, len(x) - B + 1, B)])
 
 
-def run_amt(obj, x, amount):
-    return np.concatenate([obj.process(x[i:i + B], amount) for i in range(0, len(x) - B + 1, B)])
+def run_amt(obj, x, amount, **kw):
+    return np.concatenate([obj.process(x[i:i + B], amount, **kw) for i in range(0, len(x) - B + 1, B)])
 
 
 def level(x):
@@ -178,8 +179,35 @@ class TestMicQuality(unittest.TestCase):
         g = dsp.Gate()      # you talk at about -20 dB; the room is 34 dB under that
         y = np.concatenate([g.process(noise[i:i + B], 0.6, -20.0) for i in range(0, len(noise) - B + 1, B)])
         self.assertLess(level(y[SR:]), level(noise) - 20)
+        g = dsp.Gate()                     # off: the voice passes untouched, one block (10.7 ms) late
+        y0 = run_amt(g, noise, 0.0)
+        np.testing.assert_array_equal(y0[B:], noise[:len(y0) - B])
+
+    def test_smart_gate_keeps_soft_first_words(self):
+        """21 Dec plan: a soft start ('hello', 'so') rose over two 10.7 ms blocks before the gate trusted it, so the
+        first 10-20 ms of the word were lost. With the look-ahead the word comes out whole."""
+        rng = np.random.default_rng(11)
+        room = (rng.standard_normal(SR * 3) * 0.001).astype(np.float32)        # -60 dB room
+        t = np.arange(int(SR * 0.4)) / SR
+        word = (0.1 * np.sin(2 * np.pi * 180 * t) * np.minimum(1.0, t / 0.03)).astype(np.float32)   # 30 ms soft rise
+        start = int(SR * 1.5) + 200                                             # not on a block edge
+        x = room.copy()
+        x[start:start + len(word)] += word
         g = dsp.Gate()
-        np.testing.assert_array_equal(run_amt(g, noise, 0.0), noise[:len(run_amt(dsp.Gate(), noise, 0.0))])
+        y = run_amt(g, x, 0.6, talk_db=-20.0, silence=True)
+        d = B                                                                   # the look-ahead delay
+        first = slice(start + d, start + d + int(SR * 0.03))                    # the first 30 ms of the word
+        ref = x[start:start + int(SR * 0.03)]
+        got = y[first]
+        self.assertGreater(float(np.sum(got * got)) / float(np.sum(ref * ref)), 0.97, "the word's start comes out whole")
+        self.assertEqual(float(np.max(np.abs(y[SR + d:start - 3 * B]))), 0.0, "closed before the word")
+
+    def test_smart_gate_still_ignores_short_blips(self):
+        x = np.zeros(SR * 2, np.float32)
+        x[int(SR * 1.5):int(SR * 1.5) + 100] = 0.004                                        # a 2 ms tick, -48 dB (talk at -20)
+        g = dsp.Gate()
+        y = run_amt(g, x, 0.6, talk_db=-20.0, silence=True)
+        self.assertEqual(float(np.max(np.abs(y[SR + B:]))), 0.0, "a tiny tick doesn't open the mic")
 
     def test_total_silence_between_words(self):
         """Replay Lab check of a real clip (20 Dec): the -30 dB gate floor still let -71 dB of hiss/hum through."""
@@ -852,3 +880,104 @@ class TestKernelCable(unittest.TestCase):
         self.assertTrue(e.no_kernel, "the wrong door on this PC: never kernel mode again this session")
         self.assertEqual(restarted, [("Mic", None)], "restarted the normal way")
         self.assertTrue(any("stayed silent" in m for m in logs))
+
+
+class TestKnownIssues(unittest.TestCase):
+    """21 Dec: problems people know from other voice apps (NVIDIA Broadcast, Krisp, Voicemeeter), checked one by one."""
+
+    def test_a_dead_virtual_mic_is_noticed(self):
+        """After sleep / a driver reset the virtual mic's side can stop while the mic still works: Discord hears nothing.
+        The watchdog must see it (it used to look at the mic only)."""
+        from miclab import audio
+        e = audio.Engine.__new__(audio.Engine)
+        now = time.monotonic()
+        e.status = {"running": True, "cable": "CABLE Input"}
+        e.started_at, e.last_in = now - 60, now
+        e.cable_seen = {"t": now - 5}
+        self.assertFalse(e.healthy(), "the virtual mic stopped asking for sound 5 s ago")
+        e.cable_seen = {"t": now - 0.01}
+        self.assertTrue(e.healthy())
+        e.status["cable"] = ""                                  # no virtual mic open: only the mic counts
+        e.cable_seen = {"t": now - 50}
+        self.assertTrue(e.healthy())
+        f = audio.Fifo()
+        seen = {"calls": 0, "sizes": set(), "under": 0}
+        audio.Engine._out_cb(f, seen)(np.zeros((B, 1), np.float32), B, None, None)
+        self.assertLess(time.monotonic() - seen["t"], 1.0, "every call from the device is noted")
+
+    def test_bluetooth_handsfree_mic_is_never_picked_for_you(self):
+        """A Bluetooth headset's mic in use = the headset in call mode (radio-quality sound in every app), for as long
+        as the Mic Lab runs. Never chosen automatically while there's another mic; chosen on purpose -> a warning."""
+        from miclab import audio
+        self.assertTrue(audio.is_handsfree("Headset (WH-1000XM4 Hands-Free AG Audio)"))
+        self.assertTrue(audio.is_handsfree("Microphone (Arctis 9 Hands-Free)"))
+        self.assertFalse(audio.is_handsfree("Microphone (Realtek(R) Audio)"))
+        devs = {"inputs": [{"id": 0, "name": "Headset (WH-1000XM4 Hands-Free AG Audio)"},
+                           {"id": 1, "name": "Microphone (Realtek(R) Audio)"}],
+                "outputs": [{"id": 2, "name": "Speakers (Realtek(R) Audio)"}], "default_in": 0, "default_out": 2}
+        opened = []
+
+        class E(audio.Engine):
+            def _open(self, sd, kind, dev, cb, private=False):
+                opened.append((kind, dev))
+                return devs["inputs"][dev]["name"] if kind == "in" else "x"
+        old = audio.list_devices
+        audio.list_devices = lambda rescan=False: devs
+        try:
+            e = E.__new__(E)
+            e.lock, e.streams, e.log, e.chain = threading.RLock(), [], (lambda m: None), types.SimpleNamespace(cleaner=None)
+            e.status = {"running": False}
+            e.start()
+            self.assertEqual(opened[0], ("in", 1), "Windows' default is a hands-free mic: the other mic is used")
+            self.assertFalse(e.status["handsfree"])
+            opened.clear()
+            e.start("Headset (WH-1000XM4 Hands-Free AG Audio)")
+            self.assertEqual(opened[0], ("in", 0), "chosen on purpose: respected")
+            self.assertTrue(e.status["handsfree"], "...and the window warns")
+            devs["inputs"] = devs["inputs"][:1]                     # it's the only mic: use it
+            opened.clear()
+            e.start()
+            self.assertEqual(opened[0], ("in", 0))
+        finally:
+            audio.list_devices = old
+        ui = open(os.path.join(ROOT, "miclab", "ui", "index.html"), encoding="utf-8").read()
+        js = open(os.path.join(ROOT, "miclab", "ui", "app.js"), encoding="utf-8").read()
+        self.assertIn('id="btmic"', ui)
+        self.assertIn('"bt_txt"', js)
+
+    def test_power_throttling_off_is_safe(self):
+        """Windows 11 slows programs in the tray (EcoQoS) - Voicemeeter's known crackles. Opting out must never crash."""
+        from miclab import audio
+        self.assertIn(audio.no_power_throttling(lambda m: None), (True, False))
+        src = open(os.path.join(ROOT, "miclab", "app.py"), encoding="utf-8").read()
+        self.assertIn("no_power_throttling(log)", src)
+
+    def test_guide_says_turn_off_discords_own_processing(self):
+        for g in ("GUIDE.md", "GUIDE.ar.md"):
+            t = open(os.path.join(ROOT, g), encoding="utf-8").read()
+            self.assertIn("Echo Cancellation", t)
+            self.assertIn("Automatic Gain Control", t)
+
+
+class TestStability(unittest.TestCase):
+    """22 Dec soak test findings, kept as tests."""
+
+    def test_bad_samples_from_a_driver_dont_break_the_mic(self):
+        c = dsp.Chain(MODEL)
+        v = fake.voice_and_noise(4, seed=2)
+        bad = v.copy()
+        bad[SR:SR + 2000:7] = np.nan
+        bad[SR + 3000] = np.inf
+        y = run(c, bad)
+        self.assertTrue(np.all(np.isfinite(y)), "nothing but numbers goes out")
+        self.assertGreater(level(y[SR * 3:][np.abs(y[SR * 3:]) > 1e-3]), -40, "the voice is back right after")
+
+    def test_a_new_quieter_mic_is_heard_right_away(self):
+        from miclab import audio
+        c = dsp.Chain(MODEL)
+        run(c, fake.voice_and_noise(6, seed=3) * 0.9)                # a loud mic first
+        c.new_mic()                                                    # Engine.start() calls this when the mic changes
+        y = run(c, fake.voice_and_noise(6, seed=4) * 0.03)            # 30 dB quieter
+        self.assertGreater(level(y[SR * 3:]), -45, "the quieter mic comes through within a few seconds (was total silence)")
+        src = open(os.path.join(ROOT, "miclab", "audio.py"), encoding="utf-8").read()
+        self.assertIn("self.chain.new_mic()", src)

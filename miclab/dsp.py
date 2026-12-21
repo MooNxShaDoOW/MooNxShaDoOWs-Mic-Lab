@@ -262,35 +262,60 @@ class Pitch:
 class Gate:
     """Closes the mic between words (for whatever the cleaner leaves, or when the cleaner is off).
     Works relative to how loud YOU talk (like the compressor), so it behaves the same on any mic and after any boost:
-    amount 0..1 -> opens 40 .. 10 dB below your talking level. Opens instantly, stays open 250 ms after the last
-    sound (so word endings aren't cut), then fades (80 ms - never a hard on/off click) down to a -30 dB floor -
-    or, with "silence" on, all the way to nothing."""
+    amount 0..1 -> opens 40 .. 10 dB below your talking level. Stays open 250 ms after the last sound (so word
+    endings aren't cut), then fades (80 ms - never a hard on/off click) down to a -30 dB floor - or, with "silence"
+    on, all the way to nothing.
+
+    Smart gate (21 Dec): it LOOKS AHEAD one block (10.7 ms). Your voice comes out one block late, so the gate already
+    knows a word is coming and is fully open when it starts - soft starts ("hello", "first", "so") used to lose their
+    first 10-20 ms while the gate made sure it wasn't a blip. Blips are still told apart from words: it listens in
+    2.7 ms slices and needs 8 ms of sound above the line (or one clearly loud slice) to open. The delay is the same
+    whether the gate is on or off, so changing the setting never makes the voice jump."""
+
+    SUB = 128                                     # 2.7 ms listening slices
+    NEED = 3                                      # slices in a row above the line = a word (8 ms)
 
     def __init__(self):
         self.g = 1.0
         self.hold = 0
-        self.above = 0
+        self.run = 0                              # slices in a row above the line (carried across blocks)
+        self.above = 0                            # whole blocks in a row above the line
+        self.prev = np.zeros(BLOCK, np.float32)   # the block that goes out now (the look-ahead's delay)
 
     def process(self, x, amount, talk_db=-30.0, silence=False):
+        x = np.asarray(x, np.float32)
+        out, self.prev = self.prev, x.copy()
+        if len(out) != len(x):                    # a different block size (tests): keep the one-block delay
+            out = np.concatenate([out, np.zeros(len(x), np.float32)])[:len(x)] if len(out) < len(x) else out[-len(x):]
         if amount <= 0.001:
-            self.g = 1.0
-            return x
+            self.g, self.run, self.hold, self.above = 1.0, 0, 0, 0
+            return out
         thr = max(float(talk_db) - 40.0 + 30.0 * float(amount), -75.0)
-        lvl = db(float(np.sqrt(np.mean(x * x))))
-        self.above = self.above + 1 if lvl > thr else 0
-        # a word opens it at once; a single short blip of left-over noise just above the line doesn't (needs ~20 ms)
-        if lvl > thr + 8.0 or self.above >= 2 or (self.above and self.g > 0.5):
+        # the old rules on the whole 10.7 ms block still count (so it never opens LATER than before): two blocks
+        # above the line open it, and once open it stays open while the block is above the line
+        blk = db(float(np.sqrt(np.mean(x * x))))
+        self.above = self.above + 1 if blk > thr else 0
+        word = blk > thr + 8.0 or self.above >= 2 or (self.above > 0 and self.g > 0.5)
+        for i in range(0, len(x), self.SUB):
+            seg = x[i:i + self.SUB]
+            lvl = db(float(np.sqrt(np.mean(seg * seg)))) if len(seg) else -120.0
+            self.run = self.run + 1 if lvl > thr + 4.0 else 0      # short slices swing more: ask a bit more of them
+            # a word opens it; a single short blip of left-over noise just above the line doesn't
+            if lvl > thr + 12.0 or self.run >= self.NEED:
+                word = True
+        if word:
             target, self.hold = 1.0, int(0.25 * SR / BLOCK)
         elif self.hold > 0:
             target = 1.0
             self.hold -= 1
         else:
             target = 0.0 if silence else undb(-30.0)
-        step = 1.0 if target > self.g else (1 - math.exp(-(BLOCK / SR) / 0.08))     # fast open, 80 ms close
+        # opening: the ramp runs over the block BEFORE the word (it's still quiet there), so the word starts fully open
+        step = 1.0 if target > self.g else (1 - math.exp(-(BLOCK / SR) / 0.08))     # 80 ms close
         new = self.g + (target - self.g) * step
         if target == 0.0 and new < 1e-4:          # -80 dB: the rest of the fade is inaudible - now it's truly 0
             new = 0.0
-        y = x * np.linspace(self.g, new, len(x), dtype=np.float32)
+        y = out * np.linspace(self.g, new, len(out), dtype=np.float32)
         self.g = new
         return y
 
@@ -520,8 +545,44 @@ class Chain:
         self.pitch.semis = float(self.s["pitch"])
 
     def process(self, x):
+        try:
+            return self._process(x)
+        except FloatingPointError:
+            pass
+        return np.zeros(len(x), np.float32)
+
+    def new_mic(self):
+        """A different mic: forget how loud the last one was (the learned levels drift only ~6 dB a minute on
+        purpose, so a quieter new mic would be gated out for minutes)."""
+        self.loud_db, self.talk_db, self.pre_db, self.pre_applied = -50.0, -60.0, 0.0, 1.0
+        self.noise_db = -70.0
+        self.level = Leveler()
+
+    def _rebuild(self):
+        """Fresh filters / meters after something went wrong - the learned levels and the settings stay."""
+        keep = (self.s, getattr(self, "loud_db", None), getattr(self, "talk_db", None))
+        cl = self.cleaner
+        self.__init__(None)
+        self.cleaner = cl
+        if cl is not None:
+            try:
+                cl.reset()
+            except Exception:
+                pass
+        self.s = keep[0]
+        self._tone_key = None
+        self.apply()
+        if keep[1] is not None and np.isfinite(keep[1]) and np.isfinite(keep[2]):
+            self.loud_db, self.talk_db = keep[1], keep[2]
+
+    def _process(self, x):
         s = self.s
-        x = np.asarray(x, np.float32) * undb(float(s["input_gain"]))
+        x = np.asarray(x, np.float32)
+        # 22 Dec stability check: a driver handing over NaN / inf (it happens with some USB mics on unplug) used to
+        # poison every filter for good - silence or noise until the app was restarted. Bad samples become silence.
+        if not np.all(np.isfinite(x)):
+            x = np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0)
+        x = np.clip(x, -4.0, 4.0) * undb(float(s["input_gain"]))
         st = self.stats
         ap = float(np.max(np.abs(x)))
         ar = float(np.sqrt(np.mean(x * x)))
@@ -560,7 +621,8 @@ class Chain:
         # (TV, someone in the next room, sound leaking from headphones) are left as quiet as they are.
         if st["voice"]:
             self.talk_db = max(r, self.talk_db - 0.1 * BLOCK / SR)
-        you = st["voice"] and r > self.talk_db - 15.0
+        you_now = st["voice"] and r > self.talk_db - 15.0
+        you, self._you_prev = getattr(self, "_you_prev", False), you_now   # lines up with the gate's one-block delay
         y = self.gate.process(y, float(s["gate"]), self.talk_db, bool(s.get("silence")))
         st["gate_open"] = self.gate.g > 0.5
         y = self.tone.process(y)
@@ -581,6 +643,9 @@ class Chain:
         target = 0.0 if s["mute"] else 1.0
         y = y * np.linspace(self.mute_g, target, len(y), dtype=np.float32)
         self.mute_g = target
+        if not np.all(np.isfinite(y)):            # never send garbage out; start the filters over
+            self._rebuild()
+            y = np.zeros(len(x), np.float32)
         st["out_peak"] = db(float(np.max(np.abs(y))))
         st["out_rms"] = db(float(np.sqrt(np.mean(y * y))))
         return y.astype(np.float32)

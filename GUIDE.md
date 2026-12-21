@@ -41,7 +41,7 @@ Pick **CABLE Output (VB-Audio Virtual Cable)** as the microphone:
 
 | App | Where |
 |---|---|
-| **Discord** | User Settings → Voice & Video → **Input Device** → *CABLE Output*. Also turn **off** Discord's own *Noise Suppression* (Krisp) and *Automatic Gain Control* - the Mic Lab already does both, better. |
+| **Discord** | User Settings → Voice & Video → **Input Device** → *CABLE Output*. Also turn **off** Discord's own *Noise Suppression* (Krisp), *Echo Cancellation* and *Automatic Gain Control* - the Mic Lab already cleans and levels your voice, and stacking them on top clips the starts of words and makes it sound robotic. |
 | **OBS** | Settings → Audio → **Mic/Auxiliary Audio** → *CABLE Output*. Don't add a second noise filter on it. |
 | **Games** (Valorant, CS2, Fortnite…) | In-game audio/voice settings → Input device → *CABLE Output*. If the game has no choice, set it as the Windows default (below). |
 | **Windows default** | Settings → System → Sound → Input → choose *CABLE Output*. |
@@ -111,6 +111,9 @@ Tick **keep my settings** if you might come back. VB-CABLE is separate - remove 
 | **My voice's loudness wobbles** | Fixed: auto-level now leaves more room, so the limiter only catches the odd peak. Want it louder? Raise **Output Volume** a little, not the mic boost. |
 | **The window is blank when opened from the tray** | Fixed - update to the latest version. |
 | **Unplugged my headset** | Plug it back in - the Mic Lab finds it again by itself within a few seconds. |
+| **No sound after the PC wakes up from sleep** | The Mic Lab checks both your mic and the virtual mic every 2 seconds and reconnects by itself if either went quiet. |
+| **My Bluetooth headphones sound like an old radio** | That's Windows, not the Mic Lab: while a Bluetooth headset's mic is in use, the headset switches to call mode. Use another mic (USB, the headset's cable, a webcam) - the Mic Lab never picks a Bluetooth headset mic for you and warns you if you choose one. |
+| **The first word gets cut** | Fixed: the gate listens about 11 ms ahead, so it's already open when you start talking. |
 | **Window won't open** | Run `Setup.bat` again (it repairs the install). |
 | **"Windows cannot find Setup.exe" / Setup.exe vanished** | Your antivirus removed it. Windows Security → Virus & threat protection → **Protection history** → the Setup.exe entry → **Actions → Allow on device**, then run `Setup.bat` again. |
 | **Still stuck** | Open an issue on GitHub and attach `user\log.txt` from the Mic Lab folder. |

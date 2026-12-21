@@ -4,6 +4,7 @@ Every device runs on its own clock, so the outputs read from small FIFOs that st
 if one runs ahead or behind (clock drift), a little is skipped or waited for - never a growing delay.
 """
 import queue
+import sys
 import threading
 import time
 
@@ -202,6 +203,17 @@ def is_virtual(name):
     return any(h in n for h in VIRTUAL_HINTS)
 
 
+# Bluetooth headsets: while any app keeps their mic open, Windows switches the headset to hands-free (call) mode -
+# the headphones then sound like an old radio, in every app. A mic app keeps the mic open all the time, so this
+# would last as long as the Mic Lab runs. Never picked for you; if you pick it, the window says what happens.
+HANDSFREE_HINTS = ("hands-free", "handsfree", "hands free", "ag audio")
+
+
+def is_handsfree(name):
+    n = (name or "").lower()
+    return any(h in n for h in HANDSFREE_HINTS)
+
+
 def is_cable(name):
     n = (name or "").lower()
     return any(h in n for h in CABLE_HINTS)
@@ -217,6 +229,43 @@ def find_cable(devs):
     cands = [d for d in devs["outputs"] if is_cable(d["name"])]
     cands.sort(key=lambda d: 0 if "cable" in d["name"].lower() else 1)
     return cands[0] if cands else None
+
+
+def no_power_throttling(log=print):
+    """21 Dec (known issue in voice apps - Voicemeeter's crackles 'when it goes in the background'): Windows 11 slows
+    down programs that sit in the tray (EcoQoS / power throttling) - for a live voice that means late blocks and
+    crackles. Opt this process out, and give it a slightly higher priority, like audio programs do."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PPT(ctypes.Structure):
+            _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        proc = k32.GetCurrentProcess()
+        st = PPT(1, 0x1 | 0x4, 0)            # EXECUTION_SPEED + IGNORE_TIMER_RESOLUTION, both off = never throttled
+        ok = bool(k32.SetProcessInformation(proc, 4, ctypes.byref(st), ctypes.sizeof(st)))   # 4 = ProcessPowerThrottling
+        pr = bool(k32.SetPriorityClass(proc, 0x8000))                                         # ABOVE_NORMAL
+        log("power throttling off: %s, priority above normal: %s" % (ok, pr))
+        return ok
+    except Exception as e:
+        log("power throttling: %r" % (e,))
+        return False
+
+
+def _pro_audio_thread():
+    """The processing thread joins Windows' 'Pro Audio' scheduling (MMCSS), like the device threads already do."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        avrt = ctypes.WinDLL("avrt")
+        idx = ctypes.c_ulong(0)
+        avrt.AvSetMmThreadCharacteristicsW("Pro Audio", ctypes.byref(idx))
+    except Exception:
+        pass
 
 
 class Engine:
@@ -246,6 +295,7 @@ class Engine:
 
     # ----------------------------------------------------------------- processing thread
     def _work(self):
+        _pro_audio_thread()
         busy, n = 0.0, 0
         worst, logged, last_gaps = 0.0, time.monotonic(), 0
         while not self._stop:
@@ -308,6 +358,8 @@ class Engine:
                     seen["calls"] += 1
                     seen["sizes"].add(int(frames))
                     seen["under"] += bool(getattr(flags, "output_underflow", False))
+            if seen is not None:
+                seen["t"] = time.monotonic()                         # the device is still asking (for healthy())
             y = fifo.read(frames)
             outdata[:] = y[:, None]
             if seen is not None and seen.get("check"):              # kernel-mode check: is the voice going out?
@@ -405,11 +457,14 @@ class Engine:
                 for d in items:
                     if name and d["name"] == name:
                         return d["id"]
-                # nothing chosen yet: Windows' default, unless that's another app's virtual device
-                if default is not None and any(d["id"] == default and not is_virtual(d["name"]) for d in items):
-                    return default
+                # nothing chosen yet: Windows' default, unless that's another app's virtual device (or a Bluetooth
+                # hands-free mic while there's another one)
                 real = [d for d in items if not is_virtual(d["name"])]
-                return real[0]["id"] if real else default
+                wired = [d for d in real if not is_handsfree(d["name"])]
+                if default is not None and any(d["id"] == default and not is_virtual(d["name"])
+                                               and (not is_handsfree(d["name"]) or not wired) for d in items):
+                    return default
+                return (wired or real)[0]["id"] if real else default
 
             mic = pick([d for d in devs["inputs"] if not is_cable_mic(d["name"])], mic_name, devs["default_in"])
             if mic is not None and is_cable_mic(sd.query_devices(mic)["name"]):
@@ -428,6 +483,11 @@ class Engine:
             self.cable_fifo, self.mon_fifo = Fifo(), Fifo()
             try:
                 self.status["input"] = self._open(sd, "in", mic, self._in_cb)
+                self.status["handsfree"] = is_handsfree(self.status["input"])
+                if self.status["input"] != getattr(self, "_last_mic", None):
+                    if getattr(self, "_last_mic", None) is not None and hasattr(self.chain, "new_mic"):
+                        self.chain.new_mic()
+                    self._last_mic = self.status["input"]
             except Exception as e:
                 self.status["error"] = "mic_failed: %s" % e
                 self.log(self.status["error"])
@@ -503,7 +563,16 @@ class Engine:
         """False when the mic stream has gone quiet at the device level (headset unplugged, driver reset)."""
         if not self.status.get("running"):
             return False
-        return time.monotonic() - self.last_in < 2.5
+        now = time.monotonic()
+        if now - self.last_in >= 2.5:
+            return False
+        # 21 Dec: the virtual mic's side can stop too (sleep / resume, a driver reset) while the mic still works -
+        # then Discord hears nothing and nothing noticed. The cable asks for sound every few ms; 3 s without = dead.
+        seen = getattr(self, "cable_seen", None)
+        if self.status.get("cable") and seen is not None and now - self.started_at > 3.0:
+            if now - seen.get("t", self.started_at) >= 3.0:
+                return False
+        return True
 
     def close(self):
         self._stop = True

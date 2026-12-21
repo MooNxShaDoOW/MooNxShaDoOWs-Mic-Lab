@@ -22,7 +22,7 @@ sys.path.insert(0, ROOT)
 from miclab import dsp                       # noqa: E402
 
 NAME = "MooNxShaDoOW's Mic Lab"
-VERSION = "1.0.7"
+VERSION = "1.0.8"
 PORT = 8790
 UI = os.path.join(HERE, "ui")
 MODEL = os.path.join(ROOT, "models", "denoiser_model.onnx")
@@ -456,6 +456,11 @@ def main():
             autostart_set(True)          # older installs started plain Python - now its own program (Task Manager)
         except Exception:
             pass
+    try:
+        from miclab.audio import no_power_throttling
+        no_power_throttling(log)
+    except Exception:
+        log(traceback.format_exc())
     app = App()
     srv, app.port = make_server(app)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
