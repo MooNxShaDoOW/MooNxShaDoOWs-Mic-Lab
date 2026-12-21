@@ -169,34 +169,52 @@ function liveState(status, mute, cable) {
   if (!status.running) { cls = "need"; txt = "Not running"; }
   else if (!cable) { cls = "need"; txt = "Setup needed"; }
   if (mute) { cls = "mute"; txt = "Muted"; }
-  p.className = "pill " + cls;
-  p.innerHTML = "<i></i><b></b>";
-  p.querySelector("b").textContent = T(txt);
+  if (p.dataset.k !== cls + txt + LANG) {                          // only when it changes (was every 60 ms)
+    p.dataset.k = cls + txt + LANG;
+    p.className = "pill " + cls;
+    p.innerHTML = "<i></i><b></b>";
+    p.querySelector("b").textContent = T(txt);
+  }
   // the title bar chip: Live · your mic
   const chip = $("#tb-live");
-  chip.className = "tb-chip " + cls;
+  if (chip.className !== "tb-chip " + cls) chip.className = "tb-chip " + cls;
   const mic = status.input ? status.input.replace(/^Microphone \((.*)\)$/, "$1") : "";
-  $("#tb-live-t").textContent = T(txt) + (cls === "on" && mic ? " · " + mic : "");
+  txt_($("#tb-live-t"), T(txt) + (cls === "on" && mic ? " · " + mic : ""));
   const m = $("#mute");
   m.classList.toggle("on", !!mute);
-  m.textContent = T(mute ? "Unmute" : "Mute");
+  txt_(m, T(mute ? "Unmute" : "Mute"));
 }
 
 // meters: -60 dB .. 0 dB -> 0..100 %
 const pct = d => Math.max(0, Math.min(100, (d + 60) / 60 * 100));
 const hold = { in: -90, out: -90 }, holdT = { in: 0, out: 0 };
 let voiceRms = -90, clipSeen = 0;
+// 22 Dec ("can we optimize it"): the meters only touch the page when something visibly changed, never ask the page
+// for its layout, and stop completely while the window is minimised or hidden behind others
+const shown = {};
+function txt_(el, val) { txt(el, val); }
+function txt(el, val) { val = String(val); if (el.textContent !== val) el.textContent = val; }
+function put(el, key, prop, val) {
+  if (shown[key] === val) return;
+  shown[key] = val;
+  if (prop === "text") el.textContent = val; else el.style.setProperty(prop, val);
+}
+let barW = 0;
 function meter(which, rms, peak) {
   const bar = $("#m_" + which), pk = $("#p_" + which);
-  bar.style.setProperty("--w", bar.parentElement.clientWidth + "px");
-  bar.style.width = pct(rms + 6) + "%";             // rms + 6 dB reads like a peak-ish VU
+  if (!barW) barW = bar.parentElement.clientWidth;
+  put(bar, "w" + which, "--w", barW + "px");
+  put(bar, "b" + which, "width", (Math.round(pct(rms + 6) * 2) / 2) + "%");   // rms + 6 dB reads like a peak-ish VU
   const now = performance.now();
   if (peak > hold[which] || now - holdT[which] > 1200) { hold[which] = peak; holdT[which] = now; }
-  pk.style[document.documentElement.dir === "rtl" ? "right" : "left"] = pct(hold[which]) + "%";
-  pk.style[document.documentElement.dir === "rtl" ? "left" : "right"] = "";
-  $("#v_" + which).textContent = rms < -85 ? "-∞" : Math.round(rms) + " dB";
+  const rtl = document.documentElement.dir === "rtl";
+  if (shown["dir" + which] !== rtl) { shown["dir" + which] = rtl; pk.style[rtl ? "left" : "right"] = ""; delete shown["p" + which + rtl]; }
+  put(pk, "p" + which + rtl, rtl ? "right" : "left", (Math.round(pct(hold[which]) * 2) / 2) + "%");
+  put($("#v_" + which), "v" + which, "text", rms < -85 ? "-∞" : Math.round(rms) + " dB");
 }
+window.addEventListener("resize", () => { barW = 0; });
 async function tick() {
+  if (document.hidden) { setTimeout(tick, 500); return; }          // minimised / hidden: no meters, nearly no work
   try {
     const m = await api("/api/meter");
     const st = m.stats;
@@ -205,29 +223,29 @@ async function tick() {
     $("#voice").classList.toggle("on", !!st.voice);
     if (st.voice) voiceRms = voiceRms < -85 ? st.in_rms : voiceRms * 0.9 + st.in_rms * 0.1;
     const h = $("#hint");
-    if (st.clips > clipSeen) { clipSeen = st.clips; h.className = "hint bad"; h.textContent = T("Clipping! Lower Mic boost"); h.dataset.t0 = performance.now(); }
+    if (st.clips > clipSeen) { clipSeen = st.clips; h.className = "hint bad"; txt(h, T("Clipping! Lower Mic boost")); h.dataset.t0 = performance.now(); }
     else if (!h.dataset.t0 || performance.now() - h.dataset.t0 > 2500) {
-      if (voiceRms < -85) { h.textContent = ""; }
-      else if (voiceRms < -42) { h.className = "hint warn"; h.textContent = T("Too quiet - raise Mic boost"); }
-      else if (st.in_peak > -2) { h.className = "hint warn"; h.textContent = T("Too loud - lower Mic boost"); }
-      else { h.className = "hint good"; h.textContent = T("Good level"); }
+      if (voiceRms < -85) { txt(h, ""); }
+      else if (voiceRms < -42) { h.className = "hint warn"; txt(h, T("Too quiet - raise Mic boost")); }
+      else if (st.in_peak > -2) { h.className = "hint warn"; txt(h, T("Too loud - lower Mic boost")); }
+      else { h.className = "hint good"; txt(h, T("Good level")); }
     }
-    $("#removed").textContent = st.removed > 0.5 ? T("removed", st.removed.toFixed(0)) : "";
+    txt($("#removed"), st.removed > 0.5 ? T("removed", st.removed.toFixed(0)) : "");
     if (S) {
       const g = $("#a_gate");
-      g.textContent = S.settings.gate > 0.001 ? T(st.gate_open ? "gate open" : "gate closed") : "";
+      txt(g, S.settings.gate > 0.001 ? T(st.gate_open ? "gate open" : "gate closed") : "");
       g.classList.toggle("hot", S.settings.gate > 0.001 && !st.gate_open);
       const c = $("#a_comp");
-      c.textContent = S.settings.compressor > 0.001 ? T("comp", st.comp_db > 0.05 ? (-st.comp_db).toFixed(1) : "0.0") : "";
+      txt(c, S.settings.compressor > 0.001 ? T("comp", st.comp_db > 0.05 ? (-st.comp_db).toFixed(1) : "0.0") : "");
       c.classList.toggle("hot", st.comp_db > 1);
       const d = $("#a_deess");
-      d.textContent = S.settings.deess > 0.001 ? T("deess", st.deess_db > 0.05 ? "-" + Math.abs(st.deess_db).toFixed(1) : "0.0") : "";
+      txt(d, S.settings.deess > 0.001 ? T("deess", st.deess_db > 0.05 ? "-" + Math.abs(st.deess_db).toFixed(1) : "0.0") : "");
       d.classList.toggle("hot", st.deess_db > 1);
     }
-    $("#foot").textContent = `v${S ? S.version : ""} · ${T("cpu", m.status.cpu)}`;
+    txt($("#foot"), `v${S ? S.version : ""} · ${T("cpu", m.status.cpu)}`);
     if (S) liveState(m.status, m.mute, S.cable_found);
   } catch (e) {
-    $("#live").className = "pill need"; $("#live").textContent = T("Not running");
+    $("#live").className = "pill need"; txt($("#live"), T("Not running")); delete $("#live").dataset.k;
     $("#tb-live").className = "tb-chip need"; $("#tb-live-t").textContent = T("Not running");
   }
   setTimeout(tick, 60);
