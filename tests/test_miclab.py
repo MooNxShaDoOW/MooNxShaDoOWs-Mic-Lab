@@ -738,3 +738,17 @@ class TestDeviceHiccups(unittest.TestCase):
         e.last_in, e.q = 0.0, __import__("queue").Queue(maxsize=32)
         e._in_cb(np.zeros((B, 1), np.float32), B, None, types.SimpleNamespace(input_overflow=True))
         self.assertEqual(e.status["mic_late"], 1)
+
+
+
+class TestSetupKeepsGoing(unittest.TestCase):
+    """21 Dec: a friend's Setup stopped at "Uninstaller and shortcuts" with "Attempted to perform an unauthorized
+    operation" (Windows / an antivirus refused a registry write). The extras there are never fatal now."""
+
+    def test_extras_never_stop_setup(self):
+        cs = open(os.path.join(ROOT, "installer", "Setup.cs"), encoding="utf-8").read()
+        part = cs[cs.index('Step("Uninstaller and shortcuts"'):cs.index('Step("Checking everything works"')]
+        for what in ("File.Copy(me, un, true)", "CreateSubKey(Info.UninstallKey)", "CreateSubKey(Info.RunKey)"):
+            i = part.index(what)
+            self.assertGreater(part.rfind("try", 0, i), part.rfind("}", 0, part.rfind("try", 0, i)) - 1, what)
+            self.assertIn("catch (Exception e)", part[i:i + 1400], what + " has its own catch")

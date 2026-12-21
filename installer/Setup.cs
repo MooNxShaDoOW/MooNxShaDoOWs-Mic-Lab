@@ -22,12 +22,12 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("MooNxShaDoOW's Mic Lab - Setup")]
 [assembly: System.Reflection.AssemblyProduct("MooNxShaDoOW's Mic Lab")]
 [assembly: System.Reflection.AssemblyCompany("MooNxShaDoOW")]
-[assembly: System.Reflection.AssemblyVersion("1.0.5.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.6.0")]
 
 static class Info
 {
     public const string Name = "MooNxShaDoOW's Mic Lab";
-    public const string Version = "1.0.5";
+    public const string Version = "1.0.6";
     public const string Folder = "MooNxShaDoOWs Mic Lab";
     public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\MooNxShaDoOWsMicLab";
     public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -517,8 +517,12 @@ class SetupForm : DarkForm
             windowBuilt = BuildWindow(dl);
 
             Step("Uninstaller and shortcuts", 82);
+            // 21 Dec: a friend's Setup stopped here with "Attempted to perform an unauthorized operation" - Windows (or an
+            // antivirus) refused a registry write. None of these extras is needed for the Mic Lab to work, so a refusal
+            // is noted in the log and Setup goes on.
             string me = Application.ExecutablePath, un = Path.Combine(dir, "Uninstall.exe");
-            if (!string.Equals(Path.GetFullPath(me), Path.GetFullPath(un), StringComparison.OrdinalIgnoreCase)) File.Copy(me, un, true);
+            try { if (!string.Equals(Path.GetFullPath(me), Path.GetFullPath(un), StringComparison.OrdinalIgnoreCase)) File.Copy(me, un, true); }
+            catch (Exception e) { Log("   uninstaller not copied (" + e.Message + ") - to remove the Mic Lab later, run Setup and choose Uninstall"); }
             string target = windowBuilt ? Path.Combine(dir, "MicLab.exe") : Path.Combine(py, "pythonw.exe");
             string args = windowBuilt ? "" : "\"" + Path.Combine(dir, @"miclab\app.py") + "\"";
             string ico = Path.Combine(dir, "icon.ico");
@@ -527,25 +531,37 @@ class SetupForm : DarkForm
                 try { Info.Shortcut_(Info.DesktopLnk(), target, args, dir, ico); } catch (Exception e) { Log("   desktop shortcut: " + e.Message); }
                 try { Info.Shortcut_(Info.StartLnk(), target, args, dir, ico); } catch (Exception e) { Log("   start menu shortcut: " + e.Message); }
             }
-            using (var k = Registry.CurrentUser.CreateSubKey(Info.UninstallKey))
+            try
             {
-                k.SetValue("DisplayName", Info.Name);
-                k.SetValue("DisplayVersion", Info.Version);
-                k.SetValue("Publisher", "MooNxShaDoOW");
-                k.SetValue("DisplayIcon", ico);
-                k.SetValue("InstallLocation", dir);
-                k.SetValue("UninstallString", "\"" + un + "\"");
-                k.SetValue("URLInfoAbout", "https://github.com/MooNxShaDoOW");
-                k.SetValue("NoModify", 1, RegistryValueKind.DWord);
-                k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
-                k.SetValue("EstimatedSize", (int)(FolderSize(dir) / 1024), RegistryValueKind.DWord);
+                using (var k = Registry.CurrentUser.CreateSubKey(Info.UninstallKey))
+                {
+                    k.SetValue("DisplayName", Info.Name);
+                    k.SetValue("DisplayVersion", Info.Version);
+                    k.SetValue("Publisher", "MooNxShaDoOW");
+                    k.SetValue("DisplayIcon", ico);
+                    k.SetValue("InstallLocation", dir);
+                    k.SetValue("UninstallString", "\"" + un + "\"");
+                    k.SetValue("URLInfoAbout", "https://github.com/MooNxShaDoOW");
+                    k.SetValue("NoModify", 1, RegistryValueKind.DWord);
+                    k.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+                    k.SetValue("EstimatedSize", (int)(FolderSize(dir) / 1024), RegistryValueKind.DWord);
+                }
             }
-            using (var k = Registry.CurrentUser.CreateSubKey(Info.RunKey))
+            catch (Exception e) { Log("   Windows didn't allow the entry in Settings > Apps (" + e.Message + ") - the Mic Lab works anyway"); }
+            try
             {
-                if (auto) k.SetValue(Info.RunName, windowBuilt
-                    ? "\"" + Path.Combine(dir, "MicLab.exe") + "\" --background"          // shows under its own name in Task Manager
-                    : "\"" + Path.Combine(py, "pythonw.exe") + "\" \"" + Path.Combine(dir, @"miclab\app.py") + "\" --tray");
-                else if (k.GetValue(Info.RunName) != null) k.DeleteValue(Info.RunName);
+                using (var k = Registry.CurrentUser.CreateSubKey(Info.RunKey))
+                {
+                    if (auto) k.SetValue(Info.RunName, windowBuilt
+                        ? "\"" + Path.Combine(dir, "MicLab.exe") + "\" --background"          // shows under its own name in Task Manager
+                        : "\"" + Path.Combine(py, "pythonw.exe") + "\" \"" + Path.Combine(dir, @"miclab\app.py") + "\" --tray");
+                    else if (k.GetValue(Info.RunName) != null) k.DeleteValue(Info.RunName);
+                }
+            }
+            catch (Exception e)
+            {
+                Log("   Windows (or your antivirus) didn't allow \"Start with Windows\" (" + e.Message + ") - the Mic Lab works, open it from the Desktop shortcut");
+                auto = false;
             }
             Directory.CreateDirectory(Path.Combine(dir, "user"));
             File.WriteAllText(Path.Combine(dir, @"user\setup_autostart.txt"), auto ? "on" : "off");   // Setup decided - the app won't change it
