@@ -232,7 +232,17 @@ class MicLabWindow : Form
         web.NavigateToString("<html><body style='margin:0;background:#0b0a12;color:#9a93ad;font:13px Segoe UI;display:grid;" +
                              "place-items:center;height:100vh'>Starting the Mic Lab…</body></html>");
         bool up = false;
-        await Task.Run(() => { for (int i = 0; i < 240 && !(up = FindRunning()); i++) Thread.Sleep(250); });
+        // 22 Dec: opened while the last Mic Lab was still quitting, the window found the old one, didn't start a new
+        // one, and then waited for nothing ("Starting the Mic Lab..." until closed and opened again). Now it starts
+        // the engine again every 2 s while nothing answers (a second copy never runs - the engine checks that itself).
+        await Task.Run(() =>
+        {
+            for (int i = 0; i < 240 && !(up = FindRunning()); i++)
+            {
+                if (i % 8 == 7) { try { StartBackground(); } catch { } }
+                Thread.Sleep(250);
+            }
+        });
         if (IsDisposed) return;
         if (!up)
         {
