@@ -7,7 +7,7 @@
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="app.css">
 </head>
-<body data-accent="default">
+<body data-accent="default" class="simple">
 <div class="orb o1"></div><div class="orb o2"></div>
 <!-- the window's own title bar (only inside MicLab.exe, like the Beat Lab) -->
 <header class="tbar" id="tbar">
@@ -55,10 +55,29 @@
 
   <section id="upd" class="card upd hidden">
     <div class="upd-t"><b data-t="upd_title">Update available</b> <span id="upd_v"></span></div>
-    <div class="row">
-      <button id="upd_get" class="primary" data-t="upd_get">See what's new</button>
+    <p id="upd_txt" class="sub"></p>
+    <div class="row" id="upd_b">
+      <button id="upd_now" class="primary" data-t="upd_now">Update now</button>
+      <button id="upd_get" class="ghost" data-t="upd_get">See what's new</button>
       <button id="upd_later" class="ghost" data-t="upd_later">Later</button>
     </div>
+    <label class="check" id="upd_a"><input type="checkbox" id="upd_auto"> <span data-t="upd_auto">From now on, install updates by themselves when the Mic Lab starts</span></label>
+  </section>
+
+  <section id="pcon" class="card upd undo hidden">
+    <span data-t="pcon_txt">Your PC's sound is going out through your mic.</span>
+    <span class="undo-b"><button id="pcon_x" class="primary sm" data-t="pc_stop">Stop</button></span>
+  </section>
+
+  <section id="noreach" class="card warn hidden">
+    <h2 data-t="noreach_title">Others can't hear you yet</h2>
+    <p data-t="noreach_txt">The virtual mic (VB-CABLE) didn't open. The Mic Lab keeps trying. If this stays, close other sound programs, or restart your PC.</p>
+    <button class="ghost rescan2" data-t="Check again">Check again</button>
+  </section>
+
+  <section id="keybad" class="card warn hidden">
+    <h2 data-t="keybad_title">Your mute key doesn't work right now</h2>
+    <p id="keybad_txt"></p>
   </section>
 
   <section id="btmic" class="card warn hidden">
@@ -66,8 +85,25 @@
     <p data-t="bt_txt">While a Bluetooth headset's mic is in use, Windows puts the headset in call mode, so your headphones sound like an old radio in every app. If you have another mic (USB, the headset's cable, a webcam), choose it in <b>Your mic</b> below.</p>
   </section>
 
+  <section id="instead" class="card warn hidden">
+    <h2 data-t="instead_title">Your mic isn't connected</h2>
+    <p id="instead_txt"></p>
+  </section>
+
+  <section id="noarrive" class="card warn hidden">
+    <h2 data-t="noarrive_title">Others may not hear you</h2>
+    <p data-t="noarrive_txt">Your voice was sent, but nothing arrived at the virtual mic (CABLE Output). Check that it isn't muted in Windows' sound settings, then press Check again.</p>
+    <button class="ghost rescan2" data-t="Check again">Check again</button>
+  </section>
+
+  <section id="nosave" class="card warn hidden">
+    <h2 data-t="nosave_title">That change wasn't saved</h2>
+    <p data-t="nosave_txt">It may be gone after a restart. Change it once more to try again.</p>
+  </section>
+
   <!-- meters -->
   <section class="card meters">
+    <p id="say" class="say easy"></p>
     <div class="mrow">
       <span class="mlabel" data-t="Your mic">Your mic</span>
       <div class="meter"><div id="m_in" class="bar"></div><div id="p_in" class="peak"></div><i class="z1"></i><i class="z2"></i></div>
@@ -81,20 +117,93 @@
     <div class="hints">
       <span id="voice" class="dot" data-t="Voice">Voice</span>
       <span id="hint" class="hint"></span>
-      <span id="removed" class="muted"></span>
+      <span id="removed" class="muted adv"></span>
     </div>
     <button id="mute" class="mute" data-t="Mute">Mute</button>
+    <p id="health" class="health adv"></p>
+  </section>
+
+  <button id="view" class="ghost"></button>
+
+  <!-- the simple view: everything a first-timer needs, in three steps -->
+  <section class="card easy" id="easy">
+    <h2 data-t="easy_title">Ready in 3 steps</h2>
+    <div class="step"><i>1</i><div>
+      <b data-t="easy_1">Choose your mic</b>
+      <select id="mic2" aria-label="Microphone"></select>
+    </div></div>
+    <div class="step"><i>2</i><div>
+      <b data-t="easy_2">Let it fit your voice</b>
+      <p class="sub" data-t="easy_2s">Press the button and talk for 12 seconds. The Mic Lab does the rest.</p>
+      <button id="easy_fit" class="primary" data-t="easy_fit">Fit it to my voice</button>
+    </div></div>
+    <div class="step"><i>3</i><div>
+      <b data-t="easy_3">Choose it in Discord or your game</b>
+      <p class="note" id="howto2"></p>
+    </div></div>
   </section>
 
   <!-- one click high-end -->
-  <button id="studio" class="studio">
+  <button id="studio" class="studio adv">
     <span class="st-ic">✦</span>
     <span class="st-tx"><b data-t="Studio sound">Studio sound</b><small data-t="studio_sub">One click: a high-end vocal chain - clean, warm, clear, even</small></span>
     <span id="studio_on" class="st-on" data-t="On">On</span>
   </button>
 
+  <!-- my sounds -->
+  <section class="card" id="sounds_card">
+    <div class="head">
+      <h2 data-t="My sounds">My sounds</h2>
+      <button id="snd_new" class="ghost sm" data-t="snd_new">+ Save this sound</button>
+    </div>
+    <div id="sounds" class="chips"></div>
+    <div id="snd_form" class="row hidden">
+      <input id="snd_name" type="text" maxlength="24" autocomplete="off" spellcheck="false">
+      <button id="snd_save" class="primary sm" data-t="Save">Save</button>
+      <button id="snd_no" class="ghost sm" data-t="Cancel">Cancel</button>
+    </div>
+    <div id="snd_edit" class="row hidden">
+      <span id="snd_diff" class="sub"></span>
+      <button id="snd_upd" class="ghost sm"></button>
+      <button id="snd_del" class="ghost sm"></button>
+    </div>
+  </section>
+
+  <!-- voice check -->
+  <section class="card" id="vc">
+    <div class="head">
+      <h2 data-t="Voice Check">Voice Check</h2>
+      <button id="vc_go" class="ghost sm" data-t="Start">Start</button>
+    </div>
+    <p class="sub" id="vc_sub" data-t="vc_sub">Talk for 12 seconds and the Mic Lab fits itself to your voice, your mic and your room. It only listens when you press Start, and the recording is never saved.</p>
+    <div id="vc_live" class="hidden">
+      <p id="vc_say" class="vc-say"></p>
+      <p id="vc_read" class="note" data-t="vc_read">"Good evening, everyone. Six small steps lead straight to the shop. She sells fresh bread, cheese and a few sharp knives. Some days are loud, some are quiet, but this is simply how I sound."</p>
+      <button id="vc_stop" class="ghost sm" data-t="Cancel">Cancel</button>
+    </div>
+    <div id="vc_done" class="hidden">
+      <p id="vc_found" class="sub"></p>
+      <div id="vc_list" class="acts adv"></div>
+      <div class="row">
+        <button id="vc_a" class="ghost"></button>
+        <button id="vc_b" class="ghost"></button>
+      </div>
+      <p id="vc_nophones" class="sub warnt hidden" data-t="vc_nophones">There are no headphones or speakers to play it on. Check "Hear yourself" below.</p>
+      <div class="row">
+        <button id="vc_keep" class="primary" data-t="vc_keep">Keep the new sound</button>
+        <button id="vc_drop" class="ghost" data-t="vc_drop">Stay with mine</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="undo" class="card upd undo hidden">
+    <span data-t="undo_txt">Your own settings were replaced.</span>
+    <span class="undo-b"><button id="undo_go" class="primary sm" data-t="Undo">Undo</button>
+    <button id="undo_x" class="ghost sm" data-t="Keep">Keep</button></span>
+  </section>
+
   <!-- cleaner -->
-  <section class="card">
+  <section class="card adv">
     <div class="head">
       <h2 data-t="Voice cleaner">Voice cleaner</h2>
       <label class="sw"><input type="checkbox" id="clean_on"><span></span></label>
@@ -109,7 +218,7 @@
   </section>
 
   <!-- tone -->
-  <section class="card">
+  <section class="card adv">
     <div class="head">
       <h2 data-t="Voice tone">Voice tone</h2>
       <button id="tone_reset" class="ghost sm" data-t="Reset">Reset</button>
@@ -122,7 +231,7 @@
   </section>
 
   <!-- mic quality (Voicemeeter-style) -->
-  <section class="card">
+  <section class="card adv">
     <div class="head">
       <h2 data-t="Mic quality">Mic quality</h2>
       <button id="q_reset" class="ghost sm" data-t="Reset">Reset</button>
@@ -141,7 +250,7 @@
   </section>
 
   <!-- pitch -->
-  <section class="card">
+  <section class="card adv">
     <div class="head">
       <h2 data-t="Pitch">Pitch</h2>
       <button id="pitch_reset" class="ghost sm" data-t="Normal">Normal</button>
@@ -156,11 +265,11 @@
   </section>
 
   <!-- level -->
-  <section class="card">
+  <section class="card adv">
     <div class="head">
       <h2 data-t="Level">Level</h2>
     </div>
-    <label class="check"><input type="checkbox" id="auto_level"> <span data-t="auto_level">Auto-level - same loudness whether you whisper or shout</span></label>
+    <label class="check"><input type="checkbox" id="auto_level"> <span data-t="auto_level">Auto-level - raises you when you talk quietly, and never lets you get too loud</span></label>
     <div class="slider"><span class="lbl" data-t="Mic boost">Mic boost</span><input type="range" id="input_gain" min="-12" max="24" step="0.5"><output id="o_input_gain"></output></div>
     <div class="slider"><span class="lbl" data-t="Volume">Volume</span><input type="range" id="output_gain" min="-12" max="12" step="0.5"><output id="o_output_gain"></output></div>
   </section>
@@ -172,17 +281,57 @@
       <label class="sw"><input type="checkbox" id="monitor"><span></span></label>
     </div>
     <p class="sub" data-t="mon_sub">Listen to the cleaned mic live. Use headphones - speakers would echo back into the mic.</p>
-    <div class="slider"><span class="lbl" data-t="Volume">Volume</span><input type="range" id="monitor_volume" min="0" max="1.5" step="0.05"><output id="o_monitor_volume"></output></div>
+    <div class="slider adv"><span class="lbl" data-t="Volume">Volume</span><input type="range" id="monitor_volume" min="0" max="1.5" step="0.05"><output id="o_monitor_volume"></output></div>
     <select id="monitor_device"></select>
+    <p id="monlost" class="sub warnt hidden" data-t="monlost">These headphones aren't connected right now. The sound comes back by itself when they are.</p>
+  </section>
+
+  <!-- what your PC plays, through your mic -->
+  <section class="card adv" id="pc_card">
+    <div class="head">
+      <h2 data-t="pc_title">Share your PC's sound</h2>
+      <label class="sw"><input type="checkbox" id="pc_on"><span></span></label>
+    </div>
+    <p class="sub" data-t="pc_sub">Others hear the video, song or game you're playing, under your voice. It keeps the volume down by itself, and it's off again after every start.</p>
+    <div class="slider"><span class="lbl" data-t="Volume">Volume</span><input type="range" id="pc_volume" min="0" max="1" step="0.05"><output id="o_pc_volume"></output></div>
+    <div class="head keyrow">
+      <span class="lbl" data-t="pk_title">Key to switch it on and off, also inside a game</span>
+      <span class="undo-b"><button id="pk_set" class="ghost sm"></button>
+      <button id="pk_off" class="ghost sm hidden" data-t="Remove">Remove</button></span>
+    </div>
+    <p id="pk_bad" class="sub warnt hidden"></p>
+    <div id="pc_more" class="hidden">
+      <p id="pc_say" class="sub"></p>
+      <div id="pc_apps" class="chips"></div>
+      <p class="sub" data-t="pc_note">Discord, Teams and other call apps are never shared, so your friends don't hear themselves. For a call in the browser, or a game with voice chat, click that one off. In Discord, turn off Noise Suppression, or it takes the music out.</p>
+    </div>
+  </section>
+
+  <!-- mute key -->
+  <section class="card adv">
+    <div class="head">
+      <h2 data-t="Mute key">Mute key</h2>
+      <span class="undo-b"><button id="hk_set" class="ghost sm"></button>
+      <button id="hk_off" class="ghost sm hidden" data-t="Remove">Remove</button></span>
+    </div>
+    <p class="sub" id="hk_sub" data-t="hk_sub">One key that mutes your mic from inside any game or app.</p>
+    <p id="hk_bad" class="sub warnt hidden"></p>
+    <select id="hotkey_mode">
+      <option value="press" data-t="hk_press">Press: mute on / off</option>
+      <option value="mute" data-t="hk_mute">Hold: muted while you hold it</option>
+      <option value="talk" data-t="hk_talk">Hold: heard only while you hold it (push to talk)</option>
+    </select>
+    <label class="check"><input type="checkbox" id="hotkey_sound"> <span data-t="hk_sound">Soft sound in your headphones when it mutes and unmutes</span></label>
   </section>
 
   <!-- setup -->
-  <section class="card">
+  <section class="card adv">
     <h2 data-t="Setup">Setup</h2>
     <label class="fld"><span data-t="Microphone">Microphone</span><select id="mic"></select></label>
     <div id="howto" class="note" data-t="howto">In Discord, OBS or your game, choose <b>CABLE Output</b> as the microphone.</div>
     <label class="check"><input type="checkbox" id="autostart"> <span data-t="autostart">Start with Windows (in the tray, next to the clock)</span></label>
     <label class="check"><input type="checkbox" id="updates_on"> <span data-t="updates_on">Tell me when there's an update (checks GitHub once a day)</span></label>
+    <label class="check"><input type="checkbox" id="updates_auto"> <span data-t="updates_auto">Install updates automatically (when the Mic Lab starts, never while you're using it)</span></label>
     <div class="fld"><span data-t="Accent">Accent</span><div id="accents" class="accents"></div></div>
     <div class="row">
       <button id="soundset" class="ghost" data-t="Windows sound settings">Windows sound settings</button>
@@ -192,8 +341,8 @@
 </main>
 
 <footer>
-  <span id="foot"></span>
-  <span class="tip" data-t="tip">Double-click a slider to reset it · Ctrl+M mutes</span>
+  <span id="foot" class="adv"></span>
+  <span class="tip adv" data-t="tip">Double-click a slider to reset it · Ctrl+M mutes</span>
   <button id="quit" class="ghost sm" data-t="Quit">Quit</button>
 </footer>
 <script src="app.js"></script>

@@ -6,22 +6,33 @@ A small, free mic app for Windows: it **cleans your voice live** (keyboard, fans
 then lets you shape it - **voice tone presets, bass / clarity / air, pitch, auto-level** - and sends it to Discord,
 OBS or any game as a normal microphone. Everything runs on your PC, on the CPU. No GPU, no account, nothing uploaded.
 
+**New here? [Step-by-step guide with pictures](GUIDE.md)** · **[الدليل بالعربي وبالصور](GUIDE.ar.md)**
+
 ![Mic Lab](docs/screenshot.png)
 
 - **Studio sound** - one click gives your mic a high-end, broadcast-style vocal chain: clean, warm, clear and even
-- **Voice cleaner** - an AI noise remover made for live speech (DeepFilterNet3): about 30 ms of delay, a few percent
-  of one CPU core, with a Light ↔ Strong slider. Quiet mics are lifted first, so soft voices never get cut.
+- **Voice cleaner** - an AI noise remover made for live speech (DeepFilterNet3): about 30 ms of delay (45 ms
+  with everything else, plus what Windows' own buffers add), a part of one CPU core, with a Light ↔ Strong slider. Quiet mics are lifted first, so soft voices never get cut.
+- **Voice Check** - talk for 12 seconds and it fits the sound to *your* voice, mic and room. Compare before / after, keep it
+  or not. It listens only when you click, and the recording is never saved
+- **Mute key** - one key that mutes you from inside any game: press, hold to mute, or push to talk
+- **My sounds** - save how you sound and switch with one click, in the window or from the tray
 - **Voice meter** - your mic and what others hear, with peak markers, a voice light, clip warnings and
-  "too quiet / too loud / good level" hints
+  "too quiet / too loud / good level" hints - and the delay and any dropouts, in plain numbers
 - **Voice tone** - Natural, Warm, Clear, Radio, Podcast, Phone, Studio, Broadcast - plus Bass, Clarity and Air sliders
   and a rumble filter
 - **Mic quality** (Voicemeeter-style) - Gate, Compressor, De-esser (softens sharp "s") and Warmth (tape-style richness),
   each showing live what it's doing - and **total silence between words** (on by default): when you stop talking the mic
   fades out smoothly and sends true digital silence, not faint hiss
 - **Pitch** - deeper or higher (±12 semitones), keeping your voice's character instead of a chipmunk / slowed-tape sound
-- **Auto-level** - the same loudness whether you whisper or shout, and a limiter so it never clips
+- **Simple view** - three steps and you're done, no sound knowledge needed; the **Advanced view** with every control is one click away
+- **Auto-level** - raises you when you talk quietly, holds you at a limit when you shout, leaves normal talking natural, and a limiter so it never clips
 - **Hear yourself** - listen to the cleaned mic live on your headphones
-- **Tray icon** - lives next to the clock: right-click to mute or quit; starts with Windows (switch it off in Setup)
+- **Share your PC's sound** - let the others hear your video, song or game under your voice. It keeps the volume down by
+  itself, steps back while you talk, and leaves call apps out so your friends don't hear themselves. Off until you switch it on - in the window, or with a key from inside a game
+- **Updates with one click** - or by themselves when the Mic Lab starts, if you want that. The old version is kept until the
+  new one has passed its test, and comes back if anything goes wrong
+- **Tray icon** - lives next to the clock: right-click to mute, switch sounds or quit; starts with Windows (switch it off in Setup)
 - **Finds your mic again by itself** if you unplug / swap your headset
 - The same 5 accent colours as the Beat Lab, English and Arabic, about **115 MB** installed
 
@@ -40,17 +51,17 @@ Honest downsides: Windows only, and it needs the free VB-CABLE driver once (Setu
 
 ## Install
 
-> **New here?** The full step-by-step how-to (Discord / OBS / games setup, every slider explained,
-> troubleshooting) is in **[GUIDE.md](GUIDE.md)** · بالعربي: **[GUIDE.ar.md](GUIDE.ar.md)**.
+> **New here?** The **[guide](GUIDE.md)** shows every step with pictures: install, first use, Discord, OBS, games,
+> every control, and what to do if something isn't right · بالعربي: **[GUIDE.ar.md](GUIDE.ar.md)**
 
 
-1. Download **[MooNxShaDoOWs-Mic-Lab-Setup.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/releases/latest)** (under 200 KB) from the latest release, right-click it →
+1. Download **[MooNxShaDoOWs-Mic-Lab-Setup.zip](https://github.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/releases/latest)** (about 250 KB) from the latest release, right-click it →
    **Extract All**.
 2. Double-click **`Setup.bat`**. It builds the installer on your PC with the C# compiler that comes with Windows
    (a few seconds), then the setup window opens. If Windows asks first, choose **Run** (or **More info** → **Run anyway**).
    A setup window opens:
    - choose where it goes (it suggests `D:\MooNxShaDoOWs Mic Lab` - not Program Files or OneDrive),
-   - it downloads Python and 7 small packages (about 45 MB) - each checked against its fingerprint - and builds the
+   - it downloads Python and 7 small packages (about 45 MB) - each package is checked against its fingerprint, Python by its maker's signature - and builds the
      Mic Lab's own window with the C# compiler that comes with Windows,
    - it adds shortcuts, *Start with Windows* (your choice) and an entry in **Settings → Apps** (so it uninstalls like
      any program).
@@ -62,7 +73,8 @@ Honest downsides: Windows only, and it needs the free VB-CABLE driver once (Setu
 
 Already use **Voicemeeter**? The Mic Lab finds it and sends to *Voicemeeter Input* instead.
 
-**Update:** run the new `Setup.bat` - it finds your install and keeps your settings.
+**Update:** click *Update now* when the Mic Lab tells you there's a new version - or run the new `Setup.bat`: it finds your
+install and keeps your settings.
 **Uninstall:** Settings → Apps → *MooNxShaDoOW's Mic Lab* → Uninstall (or `Uninstall.exe` in its folder). You choose
 whether your settings stay.
 
@@ -90,8 +102,12 @@ Closing it only closes the window; the sound keeps running in the tray.
 | `miclab/dsp.py` | the sound chain: cleaner, gate, tone, de-esser, compressor, warmth, pitch, auto-level, limiter |
 | `miclab/audio.py` | live audio in/out (WASAPI), drift-safe buffers, VB-CABLE / Voicemeeter detection |
 | `miclab/app.py` | settings, the tray icon, the window, the local API |
+| `miclab/voicecheck.py` | Voice Check: measures your voice and suggests settings |
+| `miclab/hotkey.py` | the keys that work in games: mute, and your PC's sound on / off |
+| `miclab/pcsound.py` | sharing your PC's sound: records only the programs you allow, mixes them under your voice |
+| `miclab/updater.py` | updates: downloads the release zip from this page, checks its fingerprint, starts its Setup |
 | `miclab/ui/` | the window's page (HTML/CSS/JS, no frameworks) |
-| `launcher/MicLabWindow.cs` | `MicLab.exe`, the window itself (Setup builds it on your PC) |
+| `launcher/MicLabWindow.cs` | `MicLab.exe`: the window, and the one program everything runs under (Setup builds it on your PC) |
 | `installer/Setup.cs` | the installer / uninstaller - `Setup.bat` builds it on your PC (no prebuilt .exe to download) |
 | `models/` | the voice cleaner model + its licences |
 | `tests/` | `python -m unittest discover -s tests` (runs anywhere, with fake sound devices) |

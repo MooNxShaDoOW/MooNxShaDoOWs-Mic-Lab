@@ -3,6 +3,8 @@
 // fingerprint), builds the Mic Lab's own window with the C# compiler that ships with Windows, adds shortcuts and an
 // entry in Windows' "Apps & features", and checks everything works. No PowerShell, no admin rights needed.
 // Uninstall: removes only what Setup put there (your settings can stay).
+// Setup.exe /update "folder" show|quiet: the Mic Lab updating itself (miclab\updater.py). No questions; the old version is kept
+// until the new one passed its test, and comes back if anything goes wrong.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -22,12 +24,12 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("MooNxShaDoOW's Mic Lab - Setup")]
 [assembly: System.Reflection.AssemblyProduct("MooNxShaDoOW's Mic Lab")]
 [assembly: System.Reflection.AssemblyCompany("MooNxShaDoOW")]
-[assembly: System.Reflection.AssemblyVersion("1.0.7.0")]
+[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
 
 static class Info
 {
     public const string Name = "MooNxShaDoOW's Mic Lab";
-    public const string Version = "1.0.8";
+    public const string Version = "2.0.0";
     public const string Folder = "MooNxShaDoOWs Mic Lab";
     public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\MooNxShaDoOWsMicLab";
     public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -39,7 +41,13 @@ static class Info
     // one commit and checked against its SHA-256 fingerprint like every other download.
     public const string ModelUrl = "https://raw.githubusercontent.com/MooNxShaDoOW/MooNxShaDoOWs-Mic-Lab/48b130fa48b248ee49094fad740ab58855d045c6/models/denoiser_model.onnx";
     public const string ModelSha = "b758c49d6708a5b7979e3de185705a8a4915076c862fb17b1b304d9a72b75cdc";
-    public const string WebView2Url = "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2";
+    // Microsoft's window parts: this very version, checked by fingerprint AND Microsoft's signature
+    public const string WebView2Url = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.4402.50/microsoft.web.webview2.1.0.4402.50.nupkg";
+    public static readonly string[][] WebView2 = {
+        new[] { "Microsoft.Web.WebView2.Core.dll", "e0d7ce1a7cd11f5ba3ca15986eef8fee405b40b72aa69d0fa98030baa910b9e7" },
+        new[] { "Microsoft.Web.WebView2.WinForms.dll", "8427511721a4cb7ada8d0e4466a46ef34106a20f9dfdf51f3ff0b12d969ec494" },
+        new[] { "WebView2Loader.dll", "aab9cedc175f7c4173a864e4d8b5708ccde7a2bd5fd07ea7365e85944e6aaff3" },
+    };
     // the packages, exactly these files - their SHA-256 fingerprints as published on pypi.org
     public static readonly string[][] Wheels = {
         new[] { "cffi-1.17.1-cp312-cp312-win_amd64.whl", "https://files.pythonhosted.org/packages/50/b9/db34c4755a7bd1cb2d1603ac3863f22bcecbd1ba29e5ee841a4bc510b294/cffi-1.17.1-cp312-cp312-win_amd64.whl", "51392eae71afec0d0c8fb1a53b204dbb3bcabcb3c9b807eedf3e1e6ccf2de903" },
@@ -77,11 +85,87 @@ static class Info
     }
 
     // ask a running Mic Lab to quit (it listens on 127.0.0.1 only), then make sure its window is gone too
+    static List<Process> Ours(string dir)
+    {
+        var l = new List<Process>();
+        foreach (var name in new[] { "MicLab", "pythonw", "python" })
+            foreach (var p in Process.GetProcessesByName(name))
+                try { if (p.MainModule.FileName.StartsWith(dir.TrimEnd(Info.Slash) + "\\", StringComparison.OrdinalIgnoreCase)) l.Add(p); } catch { }
+        return l;
+    }
+
+    // only one Setup, update or Uninstall works at a time (the Beat Lab's lesson: two in one folder break each other)
+    static Mutex busy;
+    public static bool Mine(int wait)
+    {
+        if (busy != null) return true;
+        var m = new Mutex(false, "MooNxShaDoOWsMicLab.Setup");
+        bool got;
+        try { got = m.WaitOne(wait); } catch (AbandonedMutexException) { got = true; }
+        if (got) busy = m; else m.Dispose();
+        return got;
+    }
+    public static void Release() { if (busy == null) return; try { busy.ReleaseMutex(); } catch { } busy.Dispose(); busy = null; }
+
+    static bool Same(string a, string b)
+    {
+        return a != null && b != null && string.Equals(a.Trim().TrimEnd(Slash), b.Trim().TrimEnd(Slash), StringComparison.OrdinalIgnoreCase);
+    }
+    // shortcuts and Windows' entries that belong to a Mic Lab in ANOTHER folder are left alone
+    public static bool LnkIsFor(string lnk, string dir)
+    {
+        if (!File.Exists(lnk)) return false;
+        var link = (IShellLinkW)new ShellLink();
+        try
+        {
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(lnk, 0);
+            var b = new StringBuilder(1024);
+            link.GetWorkingDirectory(b, b.Capacity);
+            return Same(b.ToString(), dir);
+        }
+        catch { return false; }
+        finally { Marshal.ReleaseComObject(link); }
+    }
+    public static bool EntryIsFor(string dir)
+    {
+        try { using (var k = Registry.CurrentUser.OpenSubKey(UninstallKey)) return k != null && Same(k.GetValue("InstallLocation") as string, dir); }
+        catch { return false; }
+    }
+    public static bool StartsWithWindows(string dir)
+    {
+        try
+        {
+            using (var k = Registry.CurrentUser.OpenSubKey(RunKey))
+            {
+                var v = k == null ? null : k.GetValue(RunName) as string;
+                return v != null && v.IndexOf(dir.TrimEnd(Slash) + "\\", StringComparison.OrdinalIgnoreCase) >= 0;
+            }
+        }
+        catch { return false; }
+    }
+
+    // a virus scanner looks at every new file for a moment: try again before giving up
+    public static void Patient(Action a)
+    {
+        for (int i = 0; ; i++)
+            try { a(); return; }
+            catch (Exception e) { if (i >= 9 || !(e is IOException || e is UnauthorizedAccessException)) throw; Thread.Sleep(300); }
+    }
+    public static void CopyFile(string from, string to)
+    {
+        Patient(() =>
+        {
+            if (File.Exists(to) && (File.GetAttributes(to) & FileAttributes.ReadOnly) != 0) File.SetAttributes(to, FileAttributes.Normal);
+            File.Copy(from, to, true);
+        });
+    }
+
     public static void StopRunning(string dir)
     {
-        int port = 8790;
+        if (Ours(dir).Count == 0) return;                                    // (a Mic Lab in another folder is left alone)
+        int port = 0;                                                        // (never guess: another Mic Lab may listen on 8790)
         try { int p; if (int.TryParse(File.ReadAllText(Path.Combine(dir, @"user\port.txt")).Trim(), out p)) port = p; } catch { }
-        try
+        if (port > 0) try
         {
             var rq = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/api/quit");
             rq.Method = "POST"; rq.ContentType = "application/json"; rq.Timeout = 2000; rq.Proxy = null;
@@ -90,19 +174,25 @@ static class Info
             rq.ContentLength = b.Length;
             using (var s = rq.GetRequestStream()) s.Write(b, 0, b.Length);
             rq.GetResponse().Close();
-            Thread.Sleep(1500);
         }
         catch { }
-        foreach (var name in new[] { "MicLab", "pythonw", "python" })
-            foreach (var p in Process.GetProcessesByName(name))
-            {
-                try
-                {
-                    string f = p.MainModule.FileName;
-                    if (f.StartsWith(dir.TrimEnd(Info.Slash) + "\\", StringComparison.OrdinalIgnoreCase)) { p.Kill(); p.WaitForExit(3000); }
-                }
-                catch { }
-            }
+        for (int i = 0; port > 0 && i < 20 && Ours(dir).Count > 0; i++) Thread.Sleep(200);       // it closes your mic and the cable properly
+        foreach (var p in Ours(dir)) try { p.Kill(); p.WaitForExit(3000); } catch { }
+    }
+
+    // a part of Windows that games usually bring along: the voice cleaner can't start without it
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibraryEx(string file, IntPtr none, uint flags);
+    [DllImport("kernel32.dll")] static extern bool FreeLibrary(IntPtr h);
+    public const string VcUrl = "https://aka.ms/vs/17/release/vc_redist.x64.exe";
+    public static bool VcHere()
+    {
+        foreach (var n in new[] { "msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll" })
+        {
+            var h = LoadLibraryEx(n, IntPtr.Zero, 0x800);                    // only from Windows' own folder
+            if (h == IntPtr.Zero) return false;
+            FreeLibrary(h);
+        }
+        return true;
     }
 
     public static string Signer(string file)
@@ -110,18 +200,42 @@ static class Info
         try { return X509Certificate.CreateFromSignedFile(file).Subject; } catch { return ""; }
     }
 
+    // 30 Dec (audit): the old way (WScript.Shell) can't write Arabic letters on an English Windows - with an Arabic user name
+    // there were no shortcuts, and nobody was told. This one is Windows' own, and takes every language.
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW
+    {
+        void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder f, int n, IntPtr d, uint fl);
+        void GetIDList(out IntPtr p);
+        void SetIDList(IntPtr p);
+        void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string s);
+        void GetHotkey(out short k);
+        void SetHotkey(short k);
+        void GetShowCmd(out int c);
+        void SetShowCmd(int c);
+        void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder s, int n, out int i);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string s, int i);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string s, uint r);
+        void Resolve(IntPtr h, uint f);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string s);
+    }
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink { }
+
     public static void Shortcut_(string lnk, string target, string args, string workdir, string icon)
     {
-        var t = Type.GetTypeFromProgID("WScript.Shell");
-        object sh = Activator.CreateInstance(t);
-        object s = t.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, sh, new object[] { lnk });
-        var st = s.GetType();
-        st.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, s, new object[] { target });
-        st.InvokeMember("Arguments", System.Reflection.BindingFlags.SetProperty, null, s, new object[] { args });
-        st.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, s, new object[] { workdir });
-        st.InvokeMember("IconLocation", System.Reflection.BindingFlags.SetProperty, null, s, new object[] { icon });
-        st.InvokeMember("Description", System.Reflection.BindingFlags.SetProperty, null, s, new object[] { Name + " - clean mic, tone and pitch" });
-        st.InvokeMember("Save", System.Reflection.BindingFlags.InvokeMethod, null, s, null);
+        var link = (IShellLinkW)new ShellLink();
+        try
+        {
+            link.SetPath(target); link.SetArguments(args); link.SetWorkingDirectory(workdir); link.SetIconLocation(icon, 0);
+            link.SetDescription(Name + " - clean mic, tone and pitch");
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Save(lnk, true);
+        }
+        finally { Marshal.ReleaseComObject(link); }
     }
 
     public static string DesktopLnk() { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Shortcut); }
@@ -187,7 +301,7 @@ abstract class DarkForm : Form
             var ico = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Icon = ico;
             string png = Path.Combine(src, @"miclab\ui\icon.png");
-            logo = File.Exists(png) ? Image.FromFile(png) : ico.ToBitmap();
+            logo = File.Exists(png) ? Image.FromStream(new MemoryStream(File.ReadAllBytes(png))) : ico.ToBitmap();   // (FromFile keeps the file open: Uninstall couldn't remove it)
         }
         catch { }
         head = new Header(logo);
@@ -228,11 +342,14 @@ class SetupForm : DarkForm
     TextBox folder; Label space, warn; CheckBox cDesk, cAuto, cOpen;
     ProgressBar bar; Label step; TextBox logBox;
     string dir;
-    bool installing, needCable, windowBuilt;
+    bool installing, needCable, windowBuilt, noShortcut;
     readonly string had = Info.InstalledAt();
+    readonly bool update, quiet;                                             // the Mic Lab updates itself / its window was closed
 
-    public SetupForm() : base(640, 470)
+    public SetupForm(string updateDir, bool quiet_) : base(640, 470)
     {
+        update = updateDir != null; quiet = quiet_;
+        if (update) { dir = updateDir; if (quiet) WindowState = FormWindowState.Minimized; }
         head.Sub = "Setup  ·  v" + Info.Version;
         back = new Btn("Back", false) { Left = 28, Top = 13 };
         cancel = new Btn("Cancel", false) { Top = 13 };
@@ -244,10 +361,11 @@ class SetupForm : DarkForm
         cancel.Click += (o, a) => Close();
         FormClosing += (o, a) =>
         {
+            if (installing && update) { if (a.CloseReason == CloseReason.UserClosing) a.Cancel = true; return; }   // half a minute: let it finish
             if (installing && MessageBox.Show(this, "Setup is still working. Stop it?", Info.Name, MessageBoxButtons.YesNo,
                                               MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) a.Cancel = true;
         };
-        Load += (o, a) => { next.Left = foot.Width - 28 - next.Width; cancel.Left = next.Left - 10 - cancel.Width; Show(0); };
+        Load += (o, a) => { next.Left = foot.Width - 28 - next.Width; cancel.Left = next.Left - 10 - cancel.Width; Show(update ? 2 : 0); };
     }
 
     bool SourceOk()
@@ -354,7 +472,7 @@ class SetupForm : DarkForm
         blocking = false;
         var list = new List<string>();
         string low = p.ToLowerInvariant();
-        if (!Path.IsPathRooted(p) || p.Length < 4) { blocking = true; list.Add("Pick a full folder path, like D:\\" + Info.Folder + "."); return list; }
+        if (p.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || p.IndexOfAny(new[] { '*', '?' }) >= 0 || !Path.IsPathRooted(p) || p.Length < 4 || p.LastIndexOf(':') > 1) { blocking = true; list.Add("Pick a full folder path, like D:\\" + Info.Folder + "."); return list; }
         string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles).ToLowerInvariant();
         string pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86).ToLowerInvariant();
         string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows).ToLowerInvariant();
@@ -367,9 +485,11 @@ class SetupForm : DarkForm
         return list;
     }
 
+    string Typed() { return folder.Text.Trim().Trim(new[] { '"' }).Trim(); }      // (Explorer's "Copy as path" adds quotes)
+
     void Recheck()
     {
-        string p = folder.Text.Trim();
+        string p = Typed();
         bool blocking;
         var probs = Problems(p, out blocking);
         warn.Text = string.Join("\n", probs.ToArray());
@@ -382,12 +502,30 @@ class SetupForm : DarkForm
         catch { space.Text = ""; }
     }
 
+    static bool InUse(string p)
+    {
+        try
+        {
+            if (!Directory.Exists(p) || File.Exists(Path.Combine(p, @"miclab\app.py"))) return false;
+            foreach (var e in Directory.GetFileSystemEntries(p))
+            {
+                string n = Path.GetFileName(e).ToLowerInvariant();
+                if (n != "user" && n != "runtime" && n != "desktop.ini") return true;      // (what an uninstall or a stopped Setup leaves)
+            }
+        }
+        catch { }
+        return false;
+    }
+
     bool CheckFolder()
     {
-        string p = folder.Text.Trim().TrimEnd(Info.Slash);
+        string p = Typed().TrimEnd(Info.Slash);
         bool blocking;
         var probs = Problems(p, out blocking);
         if (blocking) { MessageBox.Show(this, string.Join("\n", probs.ToArray()), Info.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning); return false; }
+        // someone's own folder: the Mic Lab gets one of its own inside it (Uninstall removes whole folders, "models" for example)
+        if (InUse(p)) { p = Path.Combine(p, Info.Folder); folder.Text = p; }
+        if (InUse(p)) { MessageBox.Show(this, "That folder already has other things in it. Pick another one.", Info.Name); return false; }
         try
         {
             var d = new DriveInfo(Path.GetPathRoot(p));
@@ -411,8 +549,8 @@ class SetupForm : DarkForm
     // ---------------------------------------------------------------------------------------------- installing
     void PageInstall()
     {
-        head.Title = "Installing"; head.Invalidate();
-        back.Visible = false; next.Enabled = false; cancel.Visible = true;
+        head.Title = update ? "Updating" : "Installing"; head.Invalidate();
+        back.Visible = false; next.Enabled = false; cancel.Visible = !update; next.Visible = !update;
         step = Lbl("Starting…", 4, 10.5f, Info.Tx, 0, true);
         bar = new ProgressBar { Left = 28, Top = 34, Width = ClientSize.Width - 56, Height = 10, Maximum = 1000, Style = ProgressBarStyle.Continuous };
         body.Controls.Add(bar);
@@ -421,7 +559,7 @@ class SetupForm : DarkForm
                                Font = new Font("Consolas", 9f) };
         body.Controls.Add(logBox);
         installing = true;
-        bool desk = cDesk.Checked, auto = cAuto.Checked;
+        bool desk = !update && cDesk.Checked, auto = update ? Info.StartsWithWindows(dir) : cAuto.Checked;
         var t = new Thread(() => Work(desk, auto)) { IsBackground = true };
         t.Start();
     }
@@ -448,17 +586,28 @@ class SetupForm : DarkForm
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;          // TLS 1.2
             string rt = Path.Combine(dir, "runtime"), py = Path.Combine(rt, "python"), dl = Path.Combine(rt, "downloads");
             string site = Path.Combine(py, @"Lib\site-packages");
-            Directory.CreateDirectory(dl);
+            if (!Info.Mine(update ? 20000 : 0)) throw new Exception("Another Mic Lab Setup is still working. Wait until it's done.");
+            bool over = File.Exists(Path.Combine(dir, @"miclab\app.py"));                       // there is a Mic Lab here already
+            if (update)
+            {
+                try { File.Delete(Result); } catch { }
+                var room = new DriveInfo(Path.GetPathRoot(dir));
+                long need = PythonStays(py) ? 60 : 400;
+                if (room.IsReady && room.AvailableFreeSpace < (need << 20)) throw new Exception("There isn't enough free space on " + room.Name + " (needs " + need + " MB).");
+            }
 
             Step("Closing the Mic Lab if it's running", 2);
             Info.StopRunning(dir);
+            if (over) { Step("Keeping a copy of your version, just in case", 3); Backup(py); }
+            Directory.CreateDirectory(dl);
+            fresh = false;
 
             Step("Copying the Mic Lab", 5);
             if (!string.Equals(Path.GetFullPath(src).TrimEnd(Info.Slash), Path.GetFullPath(dir).TrimEnd(Info.Slash), StringComparison.OrdinalIgnoreCase))
             {
                 foreach (var d in new[] { "miclab", "models", "launcher" }) CopyDir(Path.Combine(src, d), Path.Combine(dir, d));
                 foreach (var f in new[] { "icon.ico", "LICENSE", "CREDITS.md", "README.md", "GUIDE.md", "GUIDE.ar.md" })
-                    if (File.Exists(Path.Combine(src, f))) File.Copy(Path.Combine(src, f), Path.Combine(dir, f), true);
+                    if (File.Exists(Path.Combine(src, f))) Info.CopyFile(Path.Combine(src, f), Path.Combine(dir, f));
             }
 
             string model = Path.Combine(dir, @"models\denoiser_model.onnx");
@@ -513,6 +662,7 @@ class SetupForm : DarkForm
             }
             catch { }
 
+            VcRuntime(dl);
             Step("The Mic Lab's window (Microsoft WebView2)", 72);
             windowBuilt = BuildWindow(dl);
 
@@ -522,16 +672,18 @@ class SetupForm : DarkForm
             // is noted in the log and Setup goes on.
             string me = Application.ExecutablePath, un = Path.Combine(dir, "Uninstall.exe");
             try { if (!string.Equals(Path.GetFullPath(me), Path.GetFullPath(un), StringComparison.OrdinalIgnoreCase)) File.Copy(me, un, true); }
-            catch (Exception e) { Log("   uninstaller not copied (" + e.Message + ") - to remove the Mic Lab later, run Setup and choose Uninstall"); }
+            catch (Exception e) { Log("   uninstaller not copied (" + e.Message + ") - to remove the Mic Lab later, run Setup once more first"); }
             string target = windowBuilt ? Path.Combine(dir, "MicLab.exe") : Path.Combine(py, "pythonw.exe");
             string args = windowBuilt ? "" : "\"" + Path.Combine(dir, @"miclab\app.py") + "\"";
             string ico = Path.Combine(dir, "icon.ico");
             if (desk)
             {
-                try { Info.Shortcut_(Info.DesktopLnk(), target, args, dir, ico); } catch (Exception e) { Log("   desktop shortcut: " + e.Message); }
+                try { Info.Shortcut_(Info.DesktopLnk(), target, args, dir, ico); } catch (Exception e) { Log("   desktop shortcut: " + e.Message); noShortcut = true; }
                 try { Info.Shortcut_(Info.StartLnk(), target, args, dir, ico); } catch (Exception e) { Log("   start menu shortcut: " + e.Message); }
             }
-            try
+            bool other = update && had != null && !string.Equals(had.TrimEnd(Info.Slash), dir.TrimEnd(Info.Slash), StringComparison.OrdinalIgnoreCase);
+            if (other) Log("   (another copy is the installed one - its entries in Windows stay)");
+            else try
             {
                 using (var k = Registry.CurrentUser.CreateSubKey(Info.UninstallKey))
                 {
@@ -548,14 +700,14 @@ class SetupForm : DarkForm
                 }
             }
             catch (Exception e) { Log("   Windows didn't allow the entry in Settings > Apps (" + e.Message + ") - the Mic Lab works anyway"); }
-            try
+            if (!update) try
             {
                 using (var k = Registry.CurrentUser.CreateSubKey(Info.RunKey))
                 {
                     if (auto) k.SetValue(Info.RunName, windowBuilt
                         ? "\"" + Path.Combine(dir, "MicLab.exe") + "\" --background"          // shows under its own name in Task Manager
                         : "\"" + Path.Combine(py, "pythonw.exe") + "\" \"" + Path.Combine(dir, @"miclab\app.py") + "\" --tray");
-                    else if (k.GetValue(Info.RunName) != null) k.DeleteValue(Info.RunName);
+                    else if (Info.StartsWithWindows(dir)) k.DeleteValue(Info.RunName);
                 }
             }
             catch (Exception e)
@@ -564,25 +716,41 @@ class SetupForm : DarkForm
                 auto = false;
             }
             Directory.CreateDirectory(Path.Combine(dir, "user"));
-            File.WriteAllText(Path.Combine(dir, @"user\setup_autostart.txt"), auto ? "on" : "off");   // Setup decided - the app won't change it
+            if (!update) File.WriteAllText(Path.Combine(dir, @"user\setup_autostart.txt"), auto ? "on" : "off");   // Setup decided - the app won't change it
 
             Step("Checking everything works", 90);
             int code = SelfTest(py);
-            if (code == 1) throw new Exception("The self-test failed (see above). Run Setup again; if it fails again, send a screenshot of this window.");
+            if (code != 0 && code != 2)
+            {
+                // the next try must not trust what is here now: a file may be damaged, or an antivirus took one away
+                fresh = !update;
+                throw new Exception(update ? "The new version didn't pass its test on this PC (user\\setup_log.txt says what)." : "The self-test failed (see above). Click Try again - Setup then downloads everything fresh. If it fails again, send a screenshot of this window.");
+            }
+            if (update && !windowBuilt && File.Exists(Path.Combine(Old, "MicLab.exe"))) throw new Exception("The Mic Lab's window couldn't be built.");
             needCable = code == 2;
             try { Directory.Delete(dl, true); } catch { }
+            if (update) Try();                                               // it opens and answers - or your version comes back
+            else if (over) { try { Directory.Delete(Old, true); } catch { } }
+            backedUp = false;
+            try { File.Delete(Working); } catch { }
+            Info.Release();
 
             Step(needCable ? "Done - one more step: the virtual mic" : "Done!", 100);
             SaveLog();
+            if (update) { UpdateDone(true, ""); return; }
             installing = false;
             Ui(() => { next.Enabled = true; cancel.Visible = false; });
         }
         catch (Exception e)
         {
-            installing = false;
             Log("");
             Log("Stopped: " + e.Message);
             SaveLog();
+            if (update) { UpdateDone(false, e.Message); return; }
+            if (backedUp && PutBack()) Log("The Mic Lab you had is back as it was.");
+            SaveLog();
+            Info.Release();
+            installing = false;
             Ui(() =>
             {
                 step.Text = "Setup stopped - see below"; step.ForeColor = Info.Bad;
@@ -590,6 +758,139 @@ class SetupForm : DarkForm
                 next.Enabled = false;
             });
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------- the Mic Lab updating itself
+    string Old { get { return Path.Combine(dir, @"user\update\old"); } }
+    static readonly string[] Parts = { "MicLab.exe", "Uninstall.exe", "icon.ico", "LICENSE", "CREDITS.md", "README.md", "GUIDE.md", "GUIDE.ar.md",
+        "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll", "WebView2Loader.dll" };
+    bool backedUp, fresh;                                                    // fresh: download Python and its packages again
+    string Result { get { return Path.Combine(dir, @"user\update\result.txt"); } }
+    // there from the backup until the end: when the power goes in between, the Mic Lab's own start puts the old version back
+    string Working { get { return Path.Combine(dir, @"user\update\working.txt"); } }
+
+    static bool PythonStays(string py)
+    {
+        try
+        {
+            if (FileVersionInfo.GetVersionInfo(Path.Combine(py, "python.exe")).ProductVersion != Info.PyVer) return false;
+            var have = new HashSet<string>(File.ReadAllLines(Path.Combine(Path.GetDirectoryName(py), "packages.txt")));
+            foreach (var w in Info.Wheels) if (!have.Contains(w[0])) return false;
+            return true;
+        }
+        catch { return false; }
+    }
+
+    void Backup(string py)
+    {
+        // an update that was cut off: what is in "old" is the good version, not what is in the folder now
+        if (File.Exists(Working)) { backedUp = true; if (!PutBack()) throw new Exception("couldn't put back the version from before the last, unfinished update"); }
+        if (Directory.Exists(Old)) Info.Patient(() => Directory.Delete(Old, true));
+        CopyDir(Path.Combine(dir, "miclab"), Path.Combine(Old, "miclab"));
+        CopyDir(Path.Combine(dir, "launcher"), Path.Combine(Old, "launcher"));
+        foreach (var f in Parts) if (File.Exists(Path.Combine(dir, f))) Info.CopyFile(Path.Combine(dir, f), Path.Combine(Old, f));
+        File.WriteAllText(Working, Info.Version);
+        backedUp = true;
+        // Python and its packages (about 120 MB) step aside whole when this version brings others: never two versions mixed
+        string rt = Path.GetDirectoryName(py);
+        if (Directory.Exists(py) && (fresh || !PythonStays(py))) Info.Patient(() => Directory.Move(rt, Path.Combine(Old, "runtime")));
+    }
+
+    bool PutBack()
+    {
+        try
+        {
+            Info.StopRunning(dir);
+            string rt = Path.Combine(dir, "runtime"), was = Path.Combine(Old, "runtime");
+            if (Directory.Exists(was))
+            {
+                if (Directory.Exists(rt)) Info.Patient(() => Directory.Delete(rt, true));
+                Info.Patient(() => Directory.Move(was, rt));
+            }
+            foreach (var d in new[] { "miclab", "launcher" }) CopyDir(Path.Combine(Old, d), Path.Combine(dir, d));
+            foreach (var f in Parts) if (File.Exists(Path.Combine(Old, f))) Info.CopyFile(Path.Combine(Old, f), Path.Combine(dir, f));
+            File.Delete(Working);
+            backedUp = false;
+            Log("your version is back");
+            return true;
+        }
+        catch (Exception e) { Log("putting the old version back: " + e.Message); return false; }
+    }
+
+    void Write(bool worked, string why)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Result));
+            File.WriteAllText(Result, (worked ? "ok|" : "failed|") + Info.Version + "|" + why.Replace("\r", " ").Replace("\n", " "), new UTF8Encoding(false));
+        }
+        catch { }
+    }
+
+    // the last test of an update: open the new Mic Lab and wait until it answers with the new version
+    void Try()
+    {
+        Step("Opening the new version", 97);
+        string port = Path.Combine(dir, @"user\port.txt");
+        try { File.Delete(port); } catch { }
+        Write(true, "");
+        Launch(quiet);
+        for (int i = 0; i < 90; i++)
+        {
+            Thread.Sleep(500);
+            try
+            {
+                var rq = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + int.Parse(File.ReadAllText(port).Trim()) + "/api/ping");
+                rq.Timeout = 1000; rq.Proxy = null;
+                using (var rs = rq.GetResponse()) using (var r = new StreamReader(rs.GetResponseStream()))
+                    if (r.ReadToEnd().Contains("\"" + Info.Version + "\"")) { opened = true; return; }
+            }
+            catch { }
+        }
+        throw new Exception("The new version was installed but didn't open.");
+    }
+    bool opened;
+
+    void UpdateDone(bool worked, string why)
+    {
+        if (!worked && backedUp) { if (!PutBack()) why += " / your version couldn't be put back - run Setup once"; SaveLog(); }
+        if (!worked) Write(false, why);
+        Info.Release();
+        installing = false;
+        if (!opened || !worked) try { Launch(quiet); } catch { }
+        Ui(() =>
+        {
+            if (!worked && !quiet)
+                MessageBox.Show(this, "The update didn't work, so you keep the version you had. Nothing is lost.\n\n" + why, Info.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Close();
+        });
+    }
+
+    void Launch(bool background)
+    {
+        string exe = Path.Combine(dir, "MicLab.exe");
+        if (File.Exists(exe)) Process.Start(new ProcessStartInfo(exe, background ? "--background" : "") { WorkingDirectory = dir });
+        else Process.Start(new ProcessStartInfo(Path.Combine(dir, @"runtime\python\pythonw.exe"),
+                                                "\"" + Path.Combine(dir, @"miclab\app.py") + "\"" + (background ? " --tray" : "")) { WorkingDirectory = dir });
+    }
+
+    // a PC where no game ever put Microsoft's Visual C++ files: fetch them from Microsoft (Windows asks for your OK)
+    void VcRuntime(string dl)
+    {
+        if (Info.VcHere()) return;
+        Step("A free Windows part from Microsoft (Visual C++)", 71);
+        string f = Path.Combine(dl, "vc_redist.x64.exe");
+        try
+        {
+            Download(Info.VcUrl, f, 71, 72);
+            if (!Info.Signer(f).Contains("Microsoft Corporation")) throw new Exception("the download isn't signed by Microsoft");
+            Log("   Windows asks now if Microsoft's installer may run - choose Yes");
+            using (var p = Process.Start(new ProcessStartInfo(f, "/install /passive /norestart") { UseShellExecute = true })) p.WaitForExit();
+        }
+        catch (Exception e) { Log("   " + e.Message); }
+        if (!Info.VcHere())
+            throw new Exception("Windows is missing a free part from Microsoft, and the voice cleaner needs it. Install it from " + Info.VcUrl + " and then click Try again.");
+        Log("   installed");
     }
 
     bool BuildWindow(string dl)
@@ -629,14 +930,16 @@ class SetupForm : DarkForm
                     if (!Info.Signer(Path.Combine(dir, n)).Contains("Microsoft"))
                     { File.Delete(Path.Combine(dir, n)); throw new Exception(n + " isn't signed by Microsoft"); }
                 }
+                foreach (var w in Info.WebView2)
+                    if (Sha256(Path.Combine(dir, w[0])) != w[1]) { File.Delete(Path.Combine(dir, w[0])); throw new Exception(w[0] + " didn't match its fingerprint"); }
                 Log("   WebView2 files signed by Microsoft - ok");
             }
             string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
             string csc = Path.Combine(win, @"Microsoft.NET\Framework64\v4.0.30319\csc.exe");
             if (!File.Exists(csc)) csc = Path.Combine(win, @"Microsoft.NET\Framework\v4.0.30319\csc.exe");
             if (!File.Exists(csc)) throw new Exception("the Windows C# compiler isn't here");
-            string q = "\"";
-            string args = "/nologo /target:winexe /optimize+ /platform:x64 /out:" + q + Path.Combine(dir, "MicLab.exe") + q +
+            string q = "\"", made = Path.Combine(dir, @"runtime\MicLab.exe");      // next to the old one first: never half a program
+            string args = "/nologo /target:winexe /optimize+ /platform:x64 /out:" + q + made + q +
                           " /win32icon:" + q + Path.Combine(dir, "icon.ico") + q +
                           " /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.dll" +
                           " /r:" + q + Path.Combine(dir, "Microsoft.Web.WebView2.Core.dll") + q +
@@ -644,7 +947,9 @@ class SetupForm : DarkForm
                           " " + q + Path.Combine(dir, @"launcher\MicLabWindow.cs") + q;
             string output;
             int code = Run(csc, args, dir, out output);
-            if (code != 0 || !File.Exists(Path.Combine(dir, "MicLab.exe"))) throw new Exception("building the window failed:\r\n" + output);
+            if (code != 0 || !File.Exists(made)) throw new Exception("building the window failed:\r\n" + output);
+            Info.CopyFile(made, Path.Combine(dir, "MicLab.exe"));
+            try { File.Delete(made); } catch { }
             Log("   MicLab.exe built");
             // the plain Edge window (used only when MicLab.exe can't be built) keeps its own browser profile here -
             // not needed any more, and it can hold a signed-in Edge profile, so remove it
@@ -745,7 +1050,7 @@ class SetupForm : DarkForm
     {
         if (!Directory.Exists(from)) return;
         Directory.CreateDirectory(to);
-        foreach (var f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)), true);
+        foreach (var f in Directory.GetFiles(from)) Info.CopyFile(f, Path.Combine(to, Path.GetFileName(f)));
         foreach (var d in Directory.GetDirectories(from))
             if (!Path.GetFileName(d).Equals("__pycache__", StringComparison.OrdinalIgnoreCase)) CopyDir(d, Path.Combine(to, Path.GetFileName(d)));
     }
@@ -783,22 +1088,13 @@ class SetupForm : DarkForm
         Lbl("The Mic Lab lives next to the clock (in the tray): right-click its icon to mute, open it or quit. " +
             "Click ✦ Studio sound for the high-end sound in one click.", 112, 10f, Info.Mu, 60);
         if (!windowBuilt) Lbl("(It opens in an Edge window - its own window couldn't be built on this PC.)", 176, 9f, Info.Warn);
+        else if (noShortcut) Lbl("(Windows didn't allow the Desktop shortcut. Open the Mic Lab with MicLab.exe in its folder.)", 176, 9f, Info.Warn);
         cOpen = Chk("Open the Mic Lab now", 206, true);
     }
 
     void Finish()
     {
-        if (cOpen != null && cOpen.Checked)
-        {
-            try
-            {
-                string exe = Path.Combine(dir, "MicLab.exe");
-                if (File.Exists(exe)) Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = dir });
-                else Process.Start(new ProcessStartInfo(Path.Combine(dir, @"runtime\python\pythonw.exe"),
-                                                        "\"" + Path.Combine(dir, @"miclab\app.py") + "\"") { WorkingDirectory = dir });
-            }
-            catch { }
-        }
+        if (cOpen != null && cOpen.Checked) try { Launch(false); } catch { }
         Close();
     }
 }
@@ -828,50 +1124,61 @@ class UninstallForm : DarkForm
     void Remove()
     {
         var errors = new List<string>();
+        if (!Info.Mine(0))
+        {
+            MessageBox.Show(this, "The Mic Lab's Setup is still working. Wait until it's done, then try again.", Info.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            Close();
+            return;
+        }
         Info.StopRunning(dir);
-        try { using (var k = Registry.CurrentUser.OpenSubKey(Info.RunKey, true)) if (k != null && k.GetValue(Info.RunName) != null) k.DeleteValue(Info.RunName); } catch { }
-        foreach (var l in new[] { Info.DesktopLnk(), Info.StartLnk() }) try { if (File.Exists(l)) File.Delete(l); } catch { }
-        try { Registry.CurrentUser.DeleteSubKeyTree(Info.UninstallKey, false); } catch { }
+        // (only this one's: a second Mic Lab in another folder keeps its shortcuts, its entry and "Start with Windows")
+        if (Info.StartsWithWindows(dir)) try { using (var k = Registry.CurrentUser.OpenSubKey(Info.RunKey, true)) k.DeleteValue(Info.RunName); } catch { }
+        foreach (var l in new[] { Info.DesktopLnk(), Info.StartLnk() }) try { if (Info.LnkIsFor(l, dir)) File.Delete(l); } catch { }
+        if (Info.EntryIsFor(dir)) try { Registry.CurrentUser.DeleteSubKeyTree(Info.UninstallKey, false); } catch { }
+        try { string up = Path.Combine(dir, @"user\update"); if (Directory.Exists(up)) Directory.Delete(up, true); } catch { }
         // only what Setup put here - never anything else that happens to be in this folder
         foreach (var d in Info.AppDirs)
         {
             string p = Path.Combine(dir, d);
-            try { if (Directory.Exists(p)) Directory.Delete(p, true); } catch (Exception e) { errors.Add(d + ": " + e.Message); }
+            try { if (Directory.Exists(p)) Info.Patient(() => Directory.Delete(p, true)); } catch (Exception e) { errors.Add(d + ": " + e.Message); }
         }
-        if (!keep.Checked) try { string u = Path.Combine(dir, "user"); if (Directory.Exists(u)) Directory.Delete(u, true); } catch (Exception e) { errors.Add("user: " + e.Message); }
+        if (!keep.Checked) try { string u = Path.Combine(dir, "user"); if (Directory.Exists(u)) Info.Patient(() => Directory.Delete(u, true)); }      // (its window's parts need a second to close)
+            catch (Exception e) { errors.Add("user: " + e.Message); }
         foreach (var f in Info.AppFiles)
         {
             if (f == "Uninstall.exe") continue;
-            try { string p = Path.Combine(dir, f); if (File.Exists(p)) File.Delete(p); } catch (Exception e) { errors.Add(f + ": " + e.Message); }
+            try { string p = Path.Combine(dir, f); if (File.Exists(p)) Info.Patient(() => File.Delete(p)); } catch (Exception e) { errors.Add(f + ": " + e.Message); }
         }
-        // this program can't delete itself while it runs: a tiny command does it a moment after it closes
-        try
-        {
-            string cmd = "/c timeout /t 2 /nobreak >nul & del /f /q \"" + Path.Combine(dir, "Uninstall.exe") + "\" & rmdir \"" + dir + "\"";
-            Process.Start(new ProcessStartInfo("cmd.exe", cmd) { CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden });
-        }
-        catch { }
         if (errors.Count > 0)
             MessageBox.Show(this, "Mostly done - a few things couldn't be removed (they may be in use):\n\n" + string.Join("\n", errors.ToArray()),
                             Info.Name, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         else
             MessageBox.Show(this, "The Mic Lab has been removed." + (keep.Checked ? "\n\nYour settings are still in " + Path.Combine(dir, "user") + "." : ""),
                             Info.Name, MessageBoxButtons.OK, MessageBoxIcon.Information);
+        // this program can't delete itself while it runs: a tiny command does it a moment after it closes
+        try
+        {
+            string cmd = "/c timeout /t 2 /nobreak >nul & del /f /q \"" + Path.Combine(dir, "Uninstall.exe") + "\" & rmdir \"" + dir + "\"";
+            Process.Start(new ProcessStartInfo("cmd.exe", cmd) { CreateNoWindow = true, UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden,
+                                                                       WorkingDirectory = Path.GetTempPath() });
+        }
+        catch { }
         Close();
     }
 }
 
 static class Program
 {
-    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
-
+    // (30 Dec, audit: it used to call itself DPI-aware with fixed sizes - on a laptop at 150 % the texts were cut off, "Restart your
+    // PC" among them. Windows enlarges it now: a little softer, but whole.)
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
-        try { SetProcessDPIAware(); } catch { }
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         bool un = Path.GetFileNameWithoutExtension(Application.ExecutablePath).ToLowerInvariant().Contains("uninstall");
-        Application.Run(un ? (Form)new UninstallForm() : new SetupForm());
+        string updateDir = null;
+        if (args.Length >= 2 && args[0] == "/update" && File.Exists(Path.Combine(args[1], @"miclab\app.py"))) updateDir = args[1].TrimEnd(Info.Slash);
+        Application.Run(un ? (Form)new UninstallForm() : new SetupForm(updateDir, args.Length > 2 && args[2] == "quiet"));
     }
 }

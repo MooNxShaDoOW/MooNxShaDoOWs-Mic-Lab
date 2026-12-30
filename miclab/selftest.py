@@ -27,6 +27,15 @@ def main():
         print("  [!!] The sound engine didn't start: %r" % (e,))
         ok = False
     try:
+        from miclab import app, hotkey, pcsound, updater, voicecheck      # noqa: F401  (every part loads)
+        for f in ("index.html", "app.js", "app.css"):
+            if not os.path.getsize(os.path.join(HERE, "ui", f)):
+                raise ValueError(f + " is empty")
+        print("  [ok] Every part of the Mic Lab loads")
+    except Exception as e:
+        print("  [!!] A part of the Mic Lab doesn't load: %r" % (e,))
+        ok = False
+    try:
         from miclab.audio import list_devices, find_cable, is_cable_mic
         d = list_devices()
         mics = [m["name"] for m in d["inputs"] if not is_cable_mic(m["name"])]

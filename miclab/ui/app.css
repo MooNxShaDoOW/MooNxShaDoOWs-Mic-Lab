@@ -4,16 +4,17 @@
 }
 body { --grad: linear-gradient(90deg, var(--a1), var(--a2)); }      /* on body, so the accent switch reaches it */
 /* the same accents as the Beat Lab */
-body[data-accent="sunset"] { --a1: #f97316; --a2: #ec4899; }
-body[data-accent="lime"]   { --a1: #84cc16; --a2: #22d3ee; }
-body[data-accent="ice"]    { --a1: #60a5fa; --a2: #a78bfa; }
-body[data-accent="gold"]   { --a1: #f59e0b; --a2: #fde68a; }
+:is(html, body)[data-accent="sunset"] { --a1: #f97316; --a2: #ec4899; }
+:is(html, body)[data-accent="lime"]   { --a1: #84cc16; --a2: #22d3ee; }
+:is(html, body)[data-accent="ice"]    { --a1: #60a5fa; --a2: #a78bfa; }
+:is(html, body)[data-accent="gold"]   { --a1: #f59e0b; --a2: #fde68a; }
 .orb { position: fixed; width: 60vmax; height: 60vmax; border-radius: 50%; filter: blur(90px); opacity: .16; z-index: -1; pointer-events: none; }
 .o1 { background: var(--a1); top: -30vmax; left: -25vmax; animation: drift 38s ease-in-out infinite alternate; }
 .o2 { background: var(--a2); bottom: -35vmax; right: -30vmax; opacity: .10; animation: drift 46s ease-in-out infinite alternate-reverse; }
 @keyframes drift { to { transform: translate(8vmax, 6vmax) scale(1.1); } }
 @media (prefers-reduced-motion: reduce) { .orb { animation: none; } }
 * { box-sizing: border-box; }
+html { scrollbar-color: color-mix(in srgb, var(--a1) 55%, #1a1724) #0d0b14; }      /* the scrollbar wears the accent too */
 html, body { margin: 0; background: var(--bg); color: var(--tx); font: 13.5px/1.45 "Segoe UI", system-ui, sans-serif; }
 body { min-width: 340px; background: var(--bg); overflow-x: hidden; }
 .hidden { display: none !important; }
@@ -25,7 +26,7 @@ button.sm { padding: 3px 9px; font-size: 12px; }
 select { width: 100%; font: inherit; color: var(--tx); background: var(--card2); border: 1px solid var(--line); border-radius: 9px; padding: 6px 8px; }
 
 .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; padding: 12px 14px;
-  background: #0d0b14ee; backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  background: linear-gradient(90deg, color-mix(in srgb, var(--a1) 17%, #0d0b14), color-mix(in srgb, var(--a2) 11%, #0d0b14)); border-bottom: 1px solid color-mix(in srgb, var(--a1) 45%, var(--line)); }
 .logo { width: 34px; height: 34px; border-radius: 9px; }
 .ttl { flex: 1; line-height: 1.1; }
 .brand { font-size: 11px; color: var(--mu); letter-spacing: .3px; }
@@ -68,8 +69,8 @@ main { padding: 10px 12px 4px; display: grid; gap: 10px; }
 .dot::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #3a3449; }
 .dot.on { color: var(--ok); } .dot.on::before { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 .hint.good { color: var(--ok); } .hint.warn { color: var(--warn); } .hint.bad { color: var(--bad); }
-.mute { position: absolute; inset-inline-end: 12px; bottom: 10px; padding: 6px 16px; border-radius: 99px; font-weight: 600; }
-.mute.on { background: var(--bad); border-color: var(--bad); color: #fff; }
+#mute { position: absolute; inset-inline-end: 12px; bottom: 10px; padding: 6px 16px; border-radius: 99px; font-weight: 600; }
+#mute.on { background: var(--bad); border-color: var(--bad); color: #fff; }
 
 /* controls */
 .slider { display: grid; grid-template-columns: auto 1fr auto 44px; align-items: center; gap: 8px; margin: 6px 0; }
@@ -140,7 +141,8 @@ input[type=range]:hover::-webkit-slider-thumb, input[type=range]:active::-webkit
 .tbar { display: none; }
 body.native { --tb: 38px; }
 body.native .tbar { position: fixed; top: 0; left: 0; right: 0; height: var(--tb); z-index: 20; display: grid;
-  grid-template-columns: 1fr auto 1fr; align-items: center; background: #0a0a10; border-bottom: 1px solid var(--line);
+  grid-template-columns: 1fr auto 1fr; align-items: center; border-bottom: 1px solid color-mix(in srgb, var(--a1) 45%, var(--line));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--a1) 17%, #0a0a10), color-mix(in srgb, var(--a2) 11%, #0a0a10));
   app-region: drag; -webkit-app-region: drag; user-select: none; transition: background .2s; }
 body.native .top { display: none; }
 body.native main { margin-top: var(--tb); }
@@ -151,27 +153,75 @@ body.native main { margin-top: var(--tb); }
 .tb-who { color: var(--mu); }
 .tb-mid { display: flex; justify-content: center; }
 .tb-chip { display: flex; align-items: center; gap: 7px; height: 24px; padding: 0 11px; border-radius: 999px; font-size: 11.5px;
-  background: rgba(255,255,255,.05); border: 1px solid var(--line); white-space: nowrap; }
+  background: color-mix(in srgb, var(--a1) 16%, #0f0e17); border: 1px solid color-mix(in srgb, var(--a1) 50%, var(--line)); white-space: nowrap; }
 .tb-chip span { overflow: hidden; text-overflow: ellipsis; max-width: 170px; }
 .tb-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--mu); flex: none; text-decoration: none; }
-.tb-chip.on { color: var(--ok); } .tb-chip.on .tb-dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); animation: pulse 1.6s ease-in-out infinite; }
+/* the badge wears the accent; its dot keeps the meaning (green = live) and 'Muted' stays red, so you can't miss it */
+.tb-chip.on { color: color-mix(in srgb, var(--a2) 70%, #fff); } .tb-chip.on .tb-dot { background: var(--ok); box-shadow: 0 0 8px var(--ok); animation: pulse 1.6s ease-in-out infinite; }
 .tb-chip.mute { color: var(--bad); } .tb-chip.mute .tb-dot { background: var(--bad); }
 .tb-chip.need { color: var(--warn); } .tb-chip.need .tb-dot { background: var(--warn); }
 .tb-ctl { display: flex; justify-content: flex-end; align-items: stretch; height: 100%; }
 .tb-ctl button { app-region: no-drag; -webkit-app-region: no-drag; width: 40px; height: 100%; display: grid; place-items: center;
   color: var(--mu); background: transparent; border: 0; border-radius: 0; padding: 0; transition: background .12s, color .12s; }
 .tb-ctl button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-.tb-ctl button:hover { background: rgba(255,255,255,.08); color: var(--tx); }
+.tb-ctl button:hover { background: color-mix(in srgb, var(--a1) 28%, transparent); color: var(--tx); }
+.tb-ctl button:focus-visible { outline-offset: -4px; border-radius: 8px; }
 .tb-ctl button.close { width: 46px; }
 .tb-ctl button.close:hover { background: #e81123; color: #fff; }
 .tb-ctl button.on { color: var(--a2); }
 .tb-ctl .tb-txt { font-size: 13px; font-weight: 600; }
 .tb-sep { width: 1px; margin: 10px 4px; background: var(--line); }
-body.native.inactive .tbar { background: #0d0d13; }
+body.native.inactive .tbar { background: color-mix(in srgb, var(--a1) 7%, #0d0d13); }
 body.native.inactive .tb-brand, body.native.inactive .tb-ctl button { opacity: .55; }
-@media (max-width: 560px) { .tb-who { display: none; } }
-@media (max-width: 400px) { .tb-chip span { max-width: 110px; } }
+/* so a long mic name never runs into the app's name (the window can be as narrow as 380) */
+@media (max-width: 620px) { .tb-who { display: none; } }
+@media (max-width: 500px) { .tb-chip span { max-width: 110px; } }
+@media (max-width: 430px) { .tb-chip span { max-width: 58px; } }
 /* 22 Dec: update banner - small, accent-coloured, one line + two buttons */
 .card.upd { border-color: color-mix(in srgb, var(--a1) 45%, transparent); background: linear-gradient(180deg, color-mix(in srgb, var(--a1) 14%, var(--card)), var(--card)); }
 .upd-t { margin-bottom: 8px; font-size: 13.5px; }
 .upd-t span { opacity: .75; margin-inline-start: 4px; }
+/* 30 Dec: undo bar, headphones note; the Mute button gets a line of its own so it never covers the meter's number */
+.undo { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; }
+.undo-b { display: flex; gap: 8px; }
+.warnt { color: var(--warn); margin-bottom: 0; }
+.hints { min-height: 34px; }
+#mute { bottom: 12px; }
+/* 1.1.0: my sounds, voice check, mute key, delay line */
+.health { margin: 6px 0 0; font-size: 11.5px; color: var(--mu); }
+.health.bad { color: var(--warn); }
+input[type=text] { flex: 1; min-width: 120px; font: inherit; color: var(--tx); background: var(--card2); border: 1px solid var(--line); border-radius: 9px; padding: 5px 9px; }
+#snd_edit { align-items: center; }
+#snd_edit .sub { margin: 0; flex: 1; min-width: 100%; }
+.vc-say { margin: 6px 0; font-size: 15px; font-weight: 600; }
+.vc-say.talk { color: var(--ok); }
+#hotkey_mode { margin: 2px 0 4px; }
+#hk_set.wait { border-color: var(--a2); color: var(--a2); }
+button.playing { border-color: var(--a2); color: var(--a2); }
+button.sure { border-color: var(--bad); color: var(--bad); }
+/* 2.0: the simple view - three steps, big text, plain words; every control is one click away */
+body.simple .adv, body:not(.simple) .easy { display: none !important; }
+body.simple #vc:not(.busy), body.simple #sounds_card.none, body.simple #snd_new, body.simple #snd_edit { display: none !important; }
+body.simple #view { order: 9; padding: 10px; }
+body.simple #sounds_card { order: 1; } body.simple .card:has(#monitor) { order: 2; }      /* the voice check opens right under its button */
+#view { justify-self: stretch; color: var(--mu); }
+#view:hover { color: var(--tx); }
+.say { margin: 0 0 10px; font-size: 17px; font-weight: 600; }
+.say.on { color: var(--ok); } .say.mute { color: var(--bad); } .say.need { color: var(--warn); }
+body.simple .card h2 { font-size: 16px; }
+body.simple .sub, body.simple .note, body.simple .mlabel, body.simple .hints, body.simple select { font-size: 14px; }
+body.simple .mrow { grid-template-columns: 92px 1fr; } body.simple .mval { display: none; }
+body.simple .hints { padding-inline-end: 0; }
+body.simple #mute { position: static; width: 100%; margin-top: 8px; padding: 12px; font-size: 16px; }
+.step { display: flex; gap: 12px; padding: 12px 0; } .step + .step { border-top: 1px solid var(--line); }
+.step > i { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; background: var(--grad); color: #0b0a10; font-style: normal; font-weight: 700; font-size: 15px; }
+.step > div { flex: 1; min-width: 0; } .step b { font-size: 15px; } .step .note b { font-size: inherit; }
+.step select { margin-top: 8px; padding: 9px 10px; } .step .note { margin-bottom: 0; line-height: 1.6; }
+#easy_fit { width: 100%; padding: 12px; font-size: 16px; } #easy_fit:disabled { opacity: .5; }
+/* 30 Dec: updates that install themselves, sharing the PC's sound */
+#upd .sub { margin: 0 0 6px; }
+#upd .check { margin-top: 10px; }
+#pc_apps { margin: 8px 0; }
+#pc_apps .chip:not(.on) { text-decoration: line-through; opacity: .7; }
+.keyrow{margin-top:10px;gap:10px;align-items:center}
+.keyrow .lbl{width:auto;flex:1}
