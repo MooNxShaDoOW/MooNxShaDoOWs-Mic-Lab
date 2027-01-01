@@ -855,6 +855,49 @@ class TestWide(unittest.TestCase):
         x = np.clip(self.voice() * 12, -top, top)
         self.assertLessEqual(float(np.abs(self.through(Wide(), x)).max()), top + 1e-5)
 
+    def turned(self, x, *how):
+        from miclab.wide import Wide
+        w = Wide()
+        return np.concatenate([w.spread(*w.process(x[i:i + B], True, *how)) for i in range(0, len(x) - B + 1, B)])
+
+    def test_place_width_and_movement(self):
+        """However it's set: in mono it's your normal voice, and never louder than the limit."""
+        from miclab.wide import HALF
+        x = self.voice(600)
+        for how in ((0.0, 0.0, "off"), (1.3, 0.0, "off"), (1.0, -1.0, "off"), (1.3, 1.0, "fast"), (1.0, 0.0, "slow"), (1.0, 0.0, None)):
+            y = self.turned(x, *how)
+            self.assertLess(np.abs(y.mean(1)[B:] - x[B - HALF:-HALF]).max(), 1e-6, how)
+            self.assertLessEqual(np.abs(y).max(), dsp.undb(dsp.Leveler.CEILING_DB) + 1e-5, how)
+        y = self.turned(x, 0.0, 0.0, "off")
+        self.assertEqual(np.abs(y[:, 0] - y[:, 1]).max(), 0.0)                    # width 0: both ears the same
+        left, right = self.turned(x, 1.0, -1.0, "off"), self.turned(x, 1.0, 1.0, "off")
+        self.assertGreater(level(left[:, 0]) - level(left[:, 1]), 7)             # -1 is left (the first channel), +1 is right
+        self.assertGreater(level(right[:, 1]) - level(right[:, 0]), 7)
+        y = self.turned(x, 1.0, 0.0, "fast")
+        side = [level(y[i:i + 20 * B, 0]) - level(y[i:i + 20 * B, 1]) for i in range(0, 580 * B, 20 * B)]
+        self.assertGreater(max(side), 4)                                       # it really goes around
+        self.assertLess(min(side), -4)
+
+    def test_moving_the_controls_does_not_click(self):
+        from miclab.wide import Wide
+        x = (0.2 * np.sin(2 * np.pi * 300 * np.arange(200 * B) / SR)).astype(np.float32)
+        w, y = Wide(), []
+        for i in range(200):
+            how = (1.3, 1.0, "fast") if (i // 10) % 2 else (0.0, -1.0, "off")
+            y.append(w.spread(*w.process(x[i * B:(i + 1) * B], True, *how)))
+        self.assertLess(np.abs(np.diff(np.concatenate(y), axis=0)).max(), 1.9 * np.abs(np.diff(x)).max())
+
+    def test_odd_values_are_refused(self):
+        import miclab.app as A
+        self.assertEqual(A.checked("wide_width", 9), 1.3)
+        self.assertEqual(A.checked("wide_place", -5), -1)
+        self.assertIsNone(A.checked("wide_place", float("nan")))
+        self.assertIsNone(A.checked("wide_move", "sideways"))
+        self.assertIsNone(A.checked("wide_move", ["fast"]))
+        for k in ("wide_width", "wide_place", "wide_move"):
+            self.assertIn(k, A.SOUND_KEYS)
+            self.assertEqual(A.checked(k, dsp.DEFAULTS[k]), dsp.DEFAULTS[k])
+
     def test_switching_does_not_click(self):
         from miclab.wide import Wide
         t = np.arange(60 * B) / SR

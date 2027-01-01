@@ -27,7 +27,8 @@ OBS or any game as a normal microphone. Everything runs on your PC, on the CPU. 
 - **Pitch** - deeper or higher (±12 semitones), keeping your voice's character instead of a chipmunk / slowed-tape sound
 - **Simple view** - three steps and you're done, no sound knowledge needed; the **Advanced view** with every control is one click away
 - **Wide voice** - spreads your voice out around the listener (headphones, and an app that sends your mic in stereo). No echo and no
-  hollow sound: whoever hears you in mono gets exactly your normal voice. Off until you switch it on
+  hollow sound: whoever hears you in mono gets exactly your normal voice. Choose how wide, where you sit from left to right,
+  and whether your voice moves around the listener. Off until you switch it on
 - **Auto-level** - raises you when you talk quietly, holds you at a limit when you shout, leaves normal talking natural, and a limiter so it never clips
 - **Hear yourself** - listen to the cleaned mic live on your headphones
 - **Share your PC's sound** - let the others hear your video, song or game under your voice. It keeps the volume down by

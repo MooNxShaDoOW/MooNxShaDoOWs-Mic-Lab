@@ -499,7 +499,8 @@ class Engine:
                 self.log("chain error: %r" % (e,))
                 y = np.zeros(BLOCK, np.float32)
             try:
-                y, side = self.wide.process(y, bool(self.chain.s.get("wide")))
+                s = self.chain.s
+                y, side = self.wide.process(y, bool(s.get("wide")), s.get("wide_width", 1.0), s.get("wide_place", 0.0), s.get("wide_move"))
             except Exception as e:                                   # then without it
                 self.log("wide voice: %r" % (e,))
                 self.wide, side = Wide(), None

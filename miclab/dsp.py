@@ -748,6 +748,9 @@ DEFAULTS = {
     "auto_level": True,
     "output_gain": 0.0,       # dB, -12..+12
     "wide": False,            # left and right, see wide.py
+    "wide_width": 1.0,        # 0..1.3
+    "wide_place": 0.0,        # -1 left .. +1 right
+    "wide_move": "off",       # off / slow / fast: around the listener
     "mute": False,
     "monitor": False,
     "monitor_volume": 0.8,

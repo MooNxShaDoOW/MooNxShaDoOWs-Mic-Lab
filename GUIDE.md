@@ -333,6 +333,13 @@ Makes your voice deeper or higher. **0** is your own voice, and **-1 to -3** giv
 <img src="docs/guide/wide-en.png" width="460" alt="The Wide voice switch">
 
 Your voice sounds bigger, spread out around your friends instead of one spot in the middle. It's off until you switch it on.
+When it's on, you can shape it:
+- **How wide**: from narrow to extra wide. *100%* is the clearest mix of both.
+- **Where you sit for your friends**: move your voice to their left or right. If your friends use the Mic Lab too, everyone can pick a different place.
+- **Movement around them**: your voice stays still, or moves slowly or fast from side to side. Good for stories and jokes.
+- **Reset** puts all three back.
+
+Good to know:
 - Nice for chatting, singing and telling stories. **For gaming, leave it off**: a voice in the middle leaves the left and right free for footsteps.
 - Your friends need headphones, and the app has to send your mic in **stereo**. Many call apps and games send it in mono: then everyone simply hears your normal voice.
 - Want to hear it? Put on headphones and switch on **Hear yourself**.

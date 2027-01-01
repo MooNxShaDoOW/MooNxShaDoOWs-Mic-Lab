@@ -68,6 +68,8 @@ const AR = {
   "Mic boost": "تقوية المايك",
   "Volume": "الصوت",
   "Wide voice": "صوت واسع", "wide_sub": "صوتك يصير أوسع، كأنه حول ربعك مو من نقطة وحدة في النص. حلو للسوالف والغنا والقصص، وللألعاب الأفضل تخليه مطفي. لازم سماعات عندهم وبرنامج يرسل مايكك ستيريو، والباقين يسمعون صوتك العادي.",
+  "wide_how": "قد إيش واسع", "Narrow": "ضيّق", "Extra wide": "واسع مرة", "wide_where": "وين مكانك عند ربعك", "Left": "يسار", "Right": "يمين",
+  "wide_mv": "الحركة حولهم", "mv_off": "ثابت", "mv_slow": "يتحرك بهدوء", "mv_fast": "يتحرك بسرعة",
   "Hear yourself": "اسمع نفسك",
   "mon_sub": "اسمع المايك بعد التنظيف مباشرة. استخدم سماعات - السماعات الخارجية ترجّع صدى للمايك.",
   "Setup": "الإعداد",
@@ -158,6 +160,7 @@ const EN = { "removed": "{0} dB of noise removed", "cpu": "CPU {0}%", natural: "
   easy_low: "Too quiet - move closer to the mic", easy_high: "Too loud - move back a little",
   health: "Delay about {0} ms · {1}", gaps0: "no dropouts", gaps1: "1 dropout since it started", gapsn: "{0} dropouts since it started",
   clipping: "Your mic itself is too loud! Turn it down on the mic or in Windows",
+  mv_off: "Stays still", mv_slow: "Moves slowly", mv_fast: "Moves fast",
   instead_txt: "{0} isn't connected, so the Mic Lab uses <b>{1}</b> until it's back." };
 function T(k, ...a) {
   let s = LANG === "ar" ? (AR[k] ?? EN[k] ?? k) : (EN[k] ?? k);
@@ -400,6 +403,8 @@ const SLIDERS = {
   pc_volume: v => Math.round(v * 100) + "%",
   gate: v => Math.round(v * 100) + "%", compressor: v => Math.round(v * 100) + "%",
   deess: v => Math.round(v * 100) + "%", warmth: v => Math.round(v * 100) + "%",
+  wide_width: v => Math.round(v * 100) + "%",
+  wide_place: v => Math.abs(v) < 0.01 ? "0" : v < 0 ? "← " + Math.round(-v * 100) : Math.round(v * 100) + " →",
 };
 const accent = a => { document.documentElement.dataset.accent = document.body.dataset.accent = a || "default"; };
 const ACCENT_COLORS = { default: ["#8b5cf6", "#22d3ee"], sunset: ["#f97316", "#ec4899"], lime: ["#84cc16", "#22d3ee"],
@@ -432,6 +437,9 @@ function draw(st) {
     fillRange(el);
   }
   for (const k of ["clean_on", "low_cut", "auto_level", "monitor", "silence", "wide"]) $("#" + k).checked = !!s[k];
+  $("#wide_more").classList.toggle("hidden", !s.wide || s.wide_width === undefined);      // (an older engine doesn't know them)
+  $("#wide_moves").innerHTML = ["off", "slow", "fast"].map(m => `<button class="chip ${s.wide_move === m ? "on" : ""}" data-move="${m}">${T("mv_" + m)}</button>`).join("");
+  $$("[data-move]").forEach(b => b.onclick = () => set("wide_move", b.dataset.move));
   $("#autostart").checked = !!st.autostart;
   accent(s.accent);
   $("#accents").innerHTML = st.accents.map(a => `<button class="${(s.accent || "default") === a ? "on" : ""}" data-accent="${a}" title="${a}"
@@ -629,6 +637,7 @@ function wire() {
   $("#monitor_device").onchange = e => set("monitor_device", e.target.value);
   $("#mute").onclick = () => set("mute", !(S && S.settings.mute));
   $("#tone_reset").onclick = () => replaceAll({ tone: "natural", bass: 0, clarity: 0, air: 0, low_cut: true });
+  $("#wide_reset").onclick = () => { if (S) replaceAll(Object.fromEntries(["wide_width", "wide_place", "wide_move"].map(k => [k, S.defaults[k]]))); };
   $("#pitch_reset").onclick = () => set("pitch", 0);
   $("#autostart").onchange = async e => { S = await api("/api/autostart", { on: e.target.checked }); draw(S); };
   $("#getcable").onclick = () => api("/api/get_cable", {});

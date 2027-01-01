@@ -32,7 +32,8 @@ DATA = os.path.join(ROOT, "user")             # settings + log (yours, never shi
 SETTINGS = os.path.join(DATA, "settings.json")      # next to it: .bak = the same again, in case this one gets damaged
 SOUNDS = os.path.join(DATA, "sounds.json")          # My sounds (with a .bak too)
 SOUND_KEYS = ("input_gain", "clean_on", "strength", "tone", "low_cut", "bass", "clarity", "air", "gate", "silence",
-              "compressor", "deess", "warmth", "pitch", "auto_level", "output_gain", "wide")
+              "compressor", "deess", "warmth", "pitch", "auto_level", "output_gain", "wide", "wide_width", "wide_place",
+              "wide_move")
 MAX_SOUNDS = 12
 HOTKEY_MODES = ("press", "mute", "talk")            # press = on / off, mute = muted while held, talk = heard while held
 MUTEX = "MooNxShaDoOWsMicLab.Engine"
@@ -70,7 +71,7 @@ def log(msg):
 
 LIMITS = {"input_gain": (-12, 24), "strength": (0, 1), "gate": (0, 1), "compressor": (0, 1), "deess": (0, 1), "warmth": (0, 1),
           "bass": (-9, 9), "clarity": (-9, 9), "air": (-9, 9), "pitch": (-12, 12), "output_gain": (-12, 12), "monitor_volume": (0, 1.5),
-          "pc_volume": (0, 1)}
+          "pc_volume": (0, 1), "wide_width": (0, 1.3), "wide_place": (-1, 1)}
 PC_VOLUME = 0.6
 
 
@@ -97,6 +98,8 @@ def checked(k, v):
         return min(max(v, a), b) if math.isfinite(v) else None
     if k == "tone":
         return v if isinstance(v, str) and v in dsp.TONES else None
+    if k == "wide_move":
+        return v if v in ("off", "slow", "fast") else None
     if k in ("mic", "monitor_device", "home_mic"):
         return v if isinstance(v, str) else None
     if k == "lang":

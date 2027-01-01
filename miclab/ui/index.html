@@ -271,6 +271,24 @@
       <label class="sw"><input type="checkbox" id="wide"><span></span></label>
     </div>
     <p class="sub" data-t="wide_sub">Your voice sounds bigger, spread out around your friends instead of one spot in the middle. Nice for chatting, singing and stories; for gaming it's best off. They need headphones and an app that sends your mic in stereo. Everyone else hears your normal voice.</p>
+    <div id="wide_more" class="hidden">
+      <div class="head keyrow"><span class="lbl" data-t="wide_how">How wide</span><button id="wide_reset" class="ghost sm" data-t="Reset">Reset</button></div>
+      <div class="slider">
+        <span class="end" data-t="Narrow">Narrow</span>
+        <input type="range" id="wide_width" min="0" max="1.3" step="0.05">
+        <span class="end" data-t="Extra wide">Extra wide</span>
+        <output id="o_wide_width"></output>
+      </div>
+      <div class="lbl" data-t="wide_where">Where you sit for your friends</div>
+      <div class="slider ltr" dir="ltr">
+        <span class="end" data-t="Left">Left</span>
+        <input type="range" id="wide_place" min="-1" max="1" step="0.05">
+        <span class="end" data-t="Right">Right</span>
+        <output id="o_wide_place"></output>
+      </div>
+      <div class="lbl" data-t="wide_mv">Movement around them</div>
+      <div id="wide_moves" class="chips"></div>
+    </div>
   </section>
 
   <!-- level -->
