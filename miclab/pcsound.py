@@ -4,6 +4,7 @@ Each program that plays sound is recorded on its own ("process loopback", Window
 your voice on its way to the virtual mic. On its own, and not simply everything the speakers play, because of the echo:
 the voices of your friends come out of Discord on this same PC, and would go straight back to them. So call apps are never
 taken, and neither is the Mic Lab itself. Your voice isn't touched by any of this: the music makes room for it.
+2 Jan (a user noticed it was mono): left and right stay left and right. Whoever hears you in mono gets both together, as before.
 
 Nothing here runs (or is even loaded) until you switch it on, and it is off again after every start of the Mic Lab.
 """
@@ -16,7 +17,7 @@ import time
 import numpy as np
 
 from . import dsp
-from .audio import Fifo
+from .audio import Fifo, slope
 
 SR, BLOCK = dsp.SR, dsp.BLOCK
 MOST = 6                              # programs at once
@@ -91,11 +92,12 @@ class Under:
         top = dsp.undb(self.LOUD)
         want = min(1.0, top / max(np.sqrt(self.pw), 1e-9), top * dsp.undb(self.BANG) / max(np.sqrt(pw), 1e-9))
         new = want if want < self.held else self.held + (want - self.held) * (1 - np.exp(-dt / 0.5))
-        m = m * np.linspace(min(self.held, new), new, len(m), dtype=np.float32)      # down at once, up slowly
+        m = m * slope(m, min(self.held, new), new)      # down at once, up slowly
         self.held = new
         return m
 
     def process(self, y, m, volume, talking, off):
+        """y = your voice, m = the music, each with one channel or with left and right."""
         dt = BLOCK / SR
         m = self.tame(m)
         want = 0.0 if off else float(volume) * (self.DUCK if talking else 1.0)
@@ -103,14 +105,18 @@ class Under:
         new = self.g + (want - self.g) * (1 - np.exp(-dt / tau))
         if want == 0.0 and new < 1e-4:
             new = 0.0
-        m = m * np.linspace(self.g, new, len(m), dtype=np.float32)
+        m = m * slope(m, self.g, new)
         self.g = new
         ceiling = dsp.undb(dsp.Leveler.CEILING_DB)
         pm, py = float(np.max(np.abs(m))), float(np.max(np.abs(y)))
         need = 1.0 if pm <= 0.0 or pm + py <= ceiling else max(0.0, ceiling - py) / pm
         room = min(need, self.room + (1.0 - self.room) * (1 - np.exp(-dt / 0.2)))
-        m = m * np.linspace(min(self.room, need), room, len(m), dtype=np.float32)      # never above what fits
+        m = m * slope(m, min(self.room, need), room)      # never above what fits
         self.room = room
+        if pm <= 0.0:
+            return y
+        if y.ndim != m.ndim:
+            y, m = (y[:, None], m) if y.ndim == 1 else (y, m[:, None])
         return y + m
 
 # --------------------------------------------------------------------------- Windows' own sound interfaces (COM), by hand
@@ -321,9 +327,9 @@ class Source:
                     _ok(_call(cap, 3, ctypes.byref(data), ctypes.byref(n), ctypes.byref(flags), None, None, types=(P, P, P, P, P)), "read")
                     if n.value:
                         if flags.value & 2 or not data.value:                # Windows says: silence
-                            x = np.zeros(n.value, np.float32)
+                            x = np.zeros((n.value, 2), np.float32)
                         else:
-                            x = np.ctypeslib.as_array(ctypes.cast(data, ctypes.POINTER(ctypes.c_float)), (n.value, 2)).mean(axis=1, dtype=np.float32)
+                            x = np.ctypeslib.as_array(ctypes.cast(data, ctypes.POINTER(ctypes.c_float)), (n.value, 2))
                             x = np.clip(np.nan_to_num(x, nan=0.0, posinf=0.0, neginf=0.0), -1.0, 1.0)
                         _call(cap, 4, n.value, types=(U,))
                         self.fifo.write(x)
@@ -409,9 +415,10 @@ class PcSound:
 
     def mix(self, y, volume, talking, muted):
         """Your voice y with the PC's sound under it (called for every block while busy)."""
-        m = np.zeros(len(y), np.float32)
+        m = np.zeros((len(y), 2), np.float32)
         for s in list(self.sources.values()):
-            m += s.fifo.read(len(y))
+            x = s.fifo.read(len(y))
+            m += x if x.ndim == 2 else x[:, None]                              # (one channel: nothing has arrived yet)
         out = self.under.process(y, m, volume, talking, muted or not self.on)
         if not self.on and self.under.g == 0.0 and self.sources:              # faded out: now it can go
             old, self.sources = self.sources, {}

@@ -84,7 +84,7 @@ class Wide:
         return mid, side
 
     def spread(self, m, side):
-        """Left and right. m = everything that goes out (the voice, maybe your PC's sound under it: that stays in the middle).
+        """Left and right, from the two parts process() gave.  (What your PC plays comes later, and makes room for this.)
         Neither side gets louder than the voice's own limit: a shout becomes a little narrower instead."""
         top = dsp.undb(dsp.Leveler.CEILING_DB)
         am, a = np.abs(m), np.abs(side)

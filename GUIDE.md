@@ -288,6 +288,7 @@ Good to know:
 - **Discord, Teams, Zoom and other call apps are never shared**, so your friends don't hear themselves.
 - Are you in a call **in your browser**, or in a game **with voice chat**? Click that button off, or your friends hear themselves.
 - Are you already sharing your screen **with sound** in Discord? Leave this off, or they hear everything twice.
+- It goes out in **stereo**: left stays left and right stays right. Your friends hear that if the app sends your mic in stereo. In other apps they hear both sides together.
 - **Mute** silences it too.
 - It's always **off** again after the Mic Lab starts, so you never share something by accident.
 - It needs Windows 10 version 2004 or newer.

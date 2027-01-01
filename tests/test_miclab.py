@@ -804,6 +804,87 @@ class TestVersion2(unittest.TestCase):
 
 
 
+class TestPcSoundStereo(unittest.TestCase):
+    """2 Jan (a user noticed: "our share your pc sound dont support stereo"): left stays left, right stays right."""
+
+    def music(self, n=300):
+        t = np.arange(n * B) / SR
+        return np.stack([0.2 * np.sin(2 * np.pi * 440 * t), 0.1 * np.sin(2 * np.pi * 660 * t)], 1).astype(np.float32)
+
+    def go(self, y, m, talking=False, wide=False):
+        from miclab import pcsound as P
+        from miclab.wide import Wide
+        pc, w, out, mine = P.PcSound(lambda s: None), Wide(), [], []
+        pc.on = True
+        pc.sources = {1: types.SimpleNamespace(fifo=audio.Fifo(4), stop=False)}
+        for i in range(0, len(y) - B + 1, B):
+            pc.sources[1].fifo.write(m[i:i + B])
+            v = y[i:i + B]
+            if wide:
+                v = w.spread(*w.process(v, True, 1.0, -1.0))
+            mine.append(v)
+            out.append(pc.mix(v, 1.0, talking, False))
+        return out, mine
+
+    def test_left_stays_left(self):
+        m = self.music()
+        out, _ = self.go(np.zeros(len(m), np.float32), m)
+        y = np.concatenate(out[100:])
+        f = np.fft.rfftfreq(len(y), 1 / SR)
+        at = lambda c, hz: np.abs(np.fft.rfft(y[:, c] * np.hanning(len(y))))[np.argmin(np.abs(f - hz))]
+        self.assertGreater(at(0, 440), 300 * at(0, 660))                       # nothing of the one in the other
+        self.assertGreater(at(1, 660), 300 * at(1, 440))
+        rms = np.sqrt((y.astype(float) ** 2).mean(0))
+        self.assertAlmostEqual(rms[0] / rms[1], 2.0, delta=0.01)                  # and the balance is kept
+
+    def test_starting_stopping_and_muting_does_not_click(self):
+        """From one channel to two and back, through the cushion to the virtual mic, with Wide voice off and on."""
+        from miclab import pcsound as P
+        from miclab.wide import Wide
+        n = 400
+        t = np.arange(n * B) / SR
+        voice, m = (0.2 * np.sin(2 * np.pi * 200 * t)).astype(np.float32), self.music(n)
+        most = np.abs(np.diff(voice)).max() * 2 + np.abs(np.diff(m, axis=0)).max()
+        for wide in (False, True):
+            pc, w, cable, out = P.PcSound(lambda s: None), Wide(), audio.Fifo(4), []
+            pc.on, pc.sources = True, {1: types.SimpleNamespace(fifo=audio.Fifo(4), stop=False)}
+            for i in range(n):
+                k = slice(i * B, (i + 1) * B)
+                pc.sources[1].fifo.write(m[k])
+                v = w.spread(*w.process(voice[k], True)) if wide else voice[k]
+                cable.write(pc.mix(v, 1.0, False, (i // 80) % 2 == 0))             # muted, on, muted, on, muted
+                y = cable.read(B)
+                out.append(y if y.ndim == 2 else np.stack([y, y], 1))
+            y = np.concatenate(out[20:])
+            self.assertLess(np.abs(np.diff(y, axis=0)).max(), 1.1 * most)
+            self.assertEqual(cable.underruns, 0)
+            apart = lambda a, b: np.abs(y[(a - 20) * B:(b - 20) * B, 0] - y[(a - 20) * B:(b - 20) * B, 1]).max()
+            self.assertGreater(apart(120, 150), 0.1)                            # the music is really there, in stereo
+            if not wide:
+                self.assertEqual(apart(380, 399), 0.0)                          # muted: only your voice, both ears the same
+
+    def test_voice_is_untouched_and_nothing_is_too_loud(self):
+        t = np.arange(300 * B) / SR
+        y, m = (0.7 * np.sin(2 * np.pi * 200 * t)).astype(np.float32), self.music() * 4.9
+        for wide in (False, True):
+            out, mine = self.go(y, m, wide=wide)
+            quiet, _ = self.go(y, m * 0, wide=wide)
+            for a, b in zip(quiet, mine):                                       # nothing playing: exactly your voice
+                self.assertTrue(np.array_equal(a, b))
+            self.assertLessEqual(np.abs(np.concatenate(out[20:])).max(), dsp.undb(dsp.Leveler.CEILING_DB) + 1e-5)
+
+    def test_one_channel_still_works(self):
+        from miclab import pcsound as P
+        u, v = P.Under(), np.full(B, 0.1, np.float32)
+        self.assertEqual(u.process(v, v, 1.0, False, False).shape, (B,))
+        self.assertEqual(u.process(np.stack([v, v], 1), v, 1.0, False, False).shape, (B, 2))
+        self.assertEqual(u.process(v, np.stack([v, v], 1), 1.0, False, False).shape, (B, 2))
+
+    def test_recorder_keeps_both_sides(self):
+        src = open(os.path.join(ROOT, "miclab", "pcsound.py"), encoding="utf-8").read()
+        self.assertNotIn(".mean(axis=1", src)
+
+
 class TestWide(unittest.TestCase):
     """1 Jan: Wide voice. It must never cost clarity: off = nothing changes, mono = your normal voice, no echo, never louder."""
 
@@ -940,11 +1021,11 @@ class TestWide(unittest.TestCase):
         self.assertGreater(np.abs(one).max(), 0)
 
     def test_live_with_everything_else_on(self):
-        """Engine, the PC's sound, 'Hear yourself' and the mute together: the music stays in the middle, muted is silent."""
+        """Engine, the PC's sound, 'Hear yourself' and the mute together: the music keeps its own sides, muted is silent."""
         class Pc:
             under = None
             def busy(self): return True
-            def mix(self, y, v, talking, muted): return y + 0.05
+            def mix(self, y, v, talking, muted): return y + np.array([0.05, -0.02], np.float32)
         log, sent, heard = [], [], []
         chain = dsp.Chain(None)
         chain.apply(wide=True, monitor=True, auto_level=False, gate=0.0, silence=False, compressor=0.0, deess=0.0, low_cut=False)
@@ -961,7 +1042,7 @@ class TestWide(unittest.TestCase):
                 time.sleep(0.02)
             a, h = np.concatenate(sent), np.concatenate(heard) / 0.8
             self.assertEqual(a.shape, (30 * B, 2))
-            self.assertLess(np.abs((a - h) - 0.05).max(), 1e-5)                    # you don't hear the PC's sound twice
+            self.assertLess(np.abs((a - h) - [0.05, -0.02]).max(), 1e-5)            # you don't hear the PC's sound twice
             self.assertGreater(np.abs(a[:, 0] - a[:, 1]).max(), 0.01)
             chain.apply(mute=True)
             for i in range(20):
@@ -1719,7 +1800,8 @@ class TestPcSound(unittest.TestCase):
         z, out = np.zeros(B, np.float32), []
         for i in range(0, SR, B):
             fifo.write(tone[i:i + B])
-            out.append(pc.mix(z, 0.6, False, i > SR // 2))
+            y = pc.mix(z, 0.6, False, i > SR // 2)
+            out.append(y if y.ndim == 2 else np.stack([y, y], 1))                # (nothing playing: one channel)
         y = np.concatenate(out)
         self.assertGreater(level(y[SR // 4:SR // 2]), -45)
         self.assertEqual(float(np.max(np.abs(y[int(SR * 0.7):]))), 0.0, "muted means nothing at all goes out")

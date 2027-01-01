@@ -31,7 +31,7 @@ OBS or any game as a normal microphone. Everything runs on your PC, on the CPU. 
   and whether your voice moves around the listener. Off until you switch it on
 - **Auto-level** - raises you when you talk quietly, holds you at a limit when you shout, leaves normal talking natural, and a limiter so it never clips
 - **Hear yourself** - listen to the cleaned mic live on your headphones
-- **Share your PC's sound** - let the others hear your video, song or game under your voice. It keeps the volume down by
+- **Share your PC's sound** - let the others hear your video, song or game under your voice, in stereo. It keeps the volume down by
   itself, steps back while you talk, and leaves call apps out so your friends don't hear themselves. Off until you switch it on - in the window, or with a key from inside a game
 - **Updates with one click** - or by themselves when the Mic Lab starts, if you want that. The old version is kept until the
   new one has passed its test, and comes back if anything goes wrong

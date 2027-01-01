@@ -504,6 +504,8 @@ class Engine:
             except Exception as e:                                   # then without it
                 self.log("wide voice: %r" % (e,))
                 self.wide, side = Wide(), None
+            if side is not None:
+                y = self.wide.spread(y, side)                        # from here on your voice has a left and a right
             out, pc = y, self.pc
             if pc is not None and pc.busy():                         # what your PC plays goes under your voice (to the others only)
                 try:
@@ -514,18 +516,14 @@ class Engine:
                     self.log("pc sound: %r" % (e,))
                     pc.set(False)
                     out, self.pc = y, None
-            you = y
-            if side is not None:                                     # left and right; what your PC plays stays in the middle
-                lr = self.wide.spread(out, side)
-                out, you = lr, lr if out is y else lr - (out - y)[:, None]
             self.cable_fifo.write(out)
             clip = self._next_clip()
             if clip is not None:
                 hear = self.chain.s.get("monitor") and not clip[1]
-                mine = you * float(self.chain.s.get("monitor_volume", 0.8)) if hear else None
+                mine = y * float(self.chain.s.get("monitor_volume", 0.8)) if hear else None
                 self.mon_fifo.write(clip[0] if mine is None else mine + (clip[0] if mine.ndim == 1 else clip[0][:, None]))
             elif self.chain.s.get("monitor"):
-                self.mon_fifo.write(you * float(self.chain.s.get("monitor_volume", 0.8)))
+                self.mon_fifo.write(y * float(self.chain.s.get("monitor_volume", 0.8)))
             elif len(self.mon_fifo.buf) and not self.mon_fifo.ending:
                 self.mon_fifo.finish()
             busy += time.perf_counter() - t
