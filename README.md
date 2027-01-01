@@ -26,6 +26,8 @@ OBS or any game as a normal microphone. Everything runs on your PC, on the CPU. 
   fades out smoothly and sends true digital silence, not faint hiss
 - **Pitch** - deeper or higher (±12 semitones), keeping your voice's character instead of a chipmunk / slowed-tape sound
 - **Simple view** - three steps and you're done, no sound knowledge needed; the **Advanced view** with every control is one click away
+- **Wide voice** - spreads your voice out around the listener (headphones, and an app that sends your mic in stereo). No echo and no
+  hollow sound: whoever hears you in mono gets exactly your normal voice. Off until you switch it on
 - **Auto-level** - raises you when you talk quietly, holds you at a limit when you shout, leaves normal talking natural, and a limiter so it never clips
 - **Hear yourself** - listen to the cleaned mic live on your headphones
 - **Share your PC's sound** - let the others hear your video, song or game under your voice. It keeps the volume down by
@@ -90,7 +92,7 @@ Feedback from real PCs is what makes the Mic Lab better (the first users already
 
 ## How it works
 
-`mic → mic boost → voice cleaner → gate → voice tone → de-esser → compressor → warmth → pitch → auto-level → limiter → mute → CABLE Input (+ your headphones)`
+`mic → mic boost → voice cleaner → gate → voice tone → de-esser → compressor → warmth → pitch → auto-level → limiter → mute → wide voice (if it's on) → CABLE Input (+ your headphones)`
 
 All of it in 10.7 ms blocks at 48 kHz, in plain Python + numpy + ONNX Runtime (`miclab/dsp.py`).
 The window (`MicLab.exe`) is the Mic Lab's own program with its own title bar, like the Beat Lab's: it shows a small
@@ -100,6 +102,7 @@ Closing it only closes the window; the sound keeps running in the tray.
 | Folder / file | What's inside |
 |---|---|
 | `miclab/dsp.py` | the sound chain: cleaner, gate, tone, de-esser, compressor, warmth, pitch, auto-level, limiter |
+| `miclab/wide.py` | Wide voice: makes left and right from one mic |
 | `miclab/audio.py` | live audio in/out (WASAPI), drift-safe buffers, VB-CABLE / Voicemeeter detection |
 | `miclab/app.py` | settings, the tray icon, the window, the local API |
 | `miclab/voicecheck.py` | Voice Check: measures your voice and suggests settings |

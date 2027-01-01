@@ -803,6 +803,143 @@ class TestVersion2(unittest.TestCase):
         self.assertIn('id="vc_go"', html)
 
 
+
+class TestWide(unittest.TestCase):
+    """1 Jan: Wide voice. It must never cost clarity: off = nothing changes, mono = your normal voice, no echo, never louder."""
+
+    def voice(self, n=200, seed=3):
+        t = np.arange(n * B) / SR
+        x = sum(np.sin(2 * np.pi * 140 * k * t + k * k) / k for k in range(1, 60)) * (0.5 + 0.5 * np.sin(2 * np.pi * 3 * t))
+        return (0.25 * x / np.abs(x).max() + 0.002 * np.random.default_rng(seed).standard_normal(len(t))).astype(np.float32)
+
+    def through(self, w, x, on=lambda i: True):
+        got = []
+        for i in range(0, len(x) - B + 1, B):
+            m, s = w.process(x[i:i + B], on(i // B))
+            got.append(np.repeat(m[:, None], 2, 1) if s is None else w.spread(m, s))
+        return np.concatenate(got)
+
+    def test_off_by_default_and_then_untouched(self):
+        from miclab.wide import Wide
+        self.assertIs(dsp.DEFAULTS["wide"], False)
+        w, x = Wide(), self.voice(3)
+        m, s = w.process(x[:B], False)
+        self.assertIsNone(s)
+        self.assertTrue(np.array_equal(m, x[:B]))
+        self.assertIsNone(w.h)                                                  # nothing was even prepared
+
+    def test_mono_listeners_hear_your_normal_voice(self):
+        from miclab.wide import HALF, Wide
+        x = self.voice()
+        y = self.through(Wide(), x)
+        self.assertLess(np.max(np.abs(y.mean(1)[B:] - x[B - HALF:-HALF])), 1e-6)
+        self.assertGreater(level(y[:, 0] - y[:, 1]), level(x) - 15)              # and it really is wide
+        x = (0.05 * np.random.default_rng(5).standard_normal(200 * B)).astype(np.float32)      # every pitch in it
+        y = self.through(Wide(), x)
+        f = np.fft.rfftfreq(len(x), 1 / SR)
+        for ear in (0, 1):                                                     # one ear alone: nothing missing, nothing sticks out
+            a, b = np.abs(np.fft.rfft(y[:, ear])) ** 2, np.abs(np.fft.rfft(x)) ** 2
+            for c in 125 * 2 ** (np.arange(20) / 3):
+                k = (f > c / 1.122) & (f < c * 1.122)
+                self.assertLess(abs(10 * np.log10(a[k].sum() / b[k].sum())), 3.0, "%d Hz" % c)
+
+    def test_no_echo_no_air_after_the_voice(self):
+        from miclab.wide import HALF, Wide
+        x = self.voice(40)
+        x[20 * B:] = 0.0
+        self.assertEqual(float(np.abs(self.through(Wide(), x)[20 * B + 2 * HALF:]).max()), 0.0)
+
+    def test_never_louder_than_the_limit(self):
+        from miclab.wide import Wide
+        top = dsp.undb(dsp.Leveler.CEILING_DB)
+        x = np.clip(self.voice() * 12, -top, top)
+        self.assertLessEqual(float(np.abs(self.through(Wide(), x)).max()), top + 1e-5)
+
+    def test_switching_does_not_click(self):
+        from miclab.wide import Wide
+        t = np.arange(60 * B) / SR
+        x = (0.3 * np.sin(2 * np.pi * 300 * t)).astype(np.float32)
+        y = self.through(Wide(), x, on=lambda i: 20 <= i < 40)
+        self.assertLess(np.abs(np.diff(y, axis=0)).max(), 1.5 * np.abs(np.diff(x)).max())
+
+    def test_cushion_with_two_sides(self):
+        """The same reads as with one channel, sample for sample, and back to one channel when it's over - also through a gap."""
+        x, a, b = self.voice(400), audio.Fifo(), audio.Fifo()
+        rng, out = np.random.default_rng(1), [[], []]
+        for i in range(400):
+            blk = x[i * B:(i + 1) * B]
+            if not 300 <= i < 310:                                              # a gap in the middle
+                a.write(blk)
+                b.write(np.stack([blk, blk], 1) if 100 <= i < 350 else blk)
+            n = int(rng.integers(500, 525))
+            p, q = a.read(n), b.read(n)
+            self.assertEqual(q.shape[0], n)
+            out[0].append(p)
+            out[1].append(q if q.ndim == 1 else q[:, 0])
+            if q.ndim == 2:
+                self.assertTrue(np.array_equal(q[:, 0], q[:, 1]))
+            self.assertEqual(len(a.buf), len(b.buf))
+        self.assertGreater(a.underruns, 0)
+        self.assertEqual(a.underruns, b.underruns)
+        self.assertLess(np.abs(np.concatenate(out[0]) - np.concatenate(out[1])).max(), 1e-6)
+        self.assertEqual(b.buf.ndim, 1)
+
+    def test_every_kind_of_device(self):
+        f = audio.Fifo()
+        x = self.voice(8)
+        for i in range(8):
+            f.write(np.stack([x[i * B:(i + 1) * B], np.zeros(B, np.float32)], 1))
+        cb, two, one = audio.Engine._out_cb(f), np.zeros((B, 2), np.float32), np.zeros((B, 1), np.float32)
+        cb(two, B, None, None)
+        self.assertGreater(np.abs(two[:, 0]).max(), 0)
+        self.assertEqual(np.abs(two[:, 1]).max(), 0)
+        cb(one, B, None, None)
+        self.assertGreater(np.abs(one).max(), 0)
+
+    def test_live_with_everything_else_on(self):
+        """Engine, the PC's sound, 'Hear yourself' and the mute together: the music stays in the middle, muted is silent."""
+        class Pc:
+            under = None
+            def busy(self): return True
+            def mix(self, y, v, talking, muted): return y + 0.05
+        log, sent, heard = [], [], []
+        chain = dsp.Chain(None)
+        chain.apply(wide=True, monitor=True, auto_level=False, gate=0.0, silence=False, compressor=0.0, deess=0.0, low_cut=False)
+        e = audio.Engine(chain, log.append)
+        try:
+            e.pc = Pc()
+            e.cable_fifo = types.SimpleNamespace(write=lambda y: sent.append(y), underruns=0)
+            e.mon_fifo = types.SimpleNamespace(write=lambda y: heard.append(y), underruns=0, buf=np.zeros(0), ending=False)
+            x = self.voice(30)
+            for i in range(30):
+                e.q.put(x[i * B:(i + 1) * B])
+            end = time.monotonic() + 10
+            while len(heard) < 30 and time.monotonic() < end:
+                time.sleep(0.02)
+            a, h = np.concatenate(sent), np.concatenate(heard) / 0.8
+            self.assertEqual(a.shape, (30 * B, 2))
+            self.assertLess(np.abs((a - h) - 0.05).max(), 1e-5)                    # you don't hear the PC's sound twice
+            self.assertGreater(np.abs(a[:, 0] - a[:, 1]).max(), 0.01)
+            chain.apply(mute=True)
+            for i in range(20):
+                e.q.put(x[i * B:(i + 1) * B])
+            while len(heard) < 50 and time.monotonic() < end:
+                time.sleep(0.02)
+            self.assertEqual(float(np.abs(heard[-1]).max()), 0.0)
+            self.assertEqual([m for m in log if "error" in m or "wide" in m], [])
+        finally:
+            e.close()
+
+    def test_switch_is_in_the_window_and_in_my_sounds(self):
+        import miclab.app as A
+        self.assertIn("wide", A.SOUND_KEYS)
+        self.assertIs(A.checked("wide", True), True)
+        js = open(os.path.join(ROOT, "miclab", "ui", "app.js"), encoding="utf-8").read()
+        self.assertEqual(js.count('"silence", "wide"]'), 2)
+        self.assertIn('"wide_sub"', js[js.index("const AR"):js.index("const EN")])
+        self.assertIn('id="wide"', open(os.path.join(ROOT, "miclab", "ui", "index.html"), encoding="utf-8").read())
+
+
 if __name__ == "__main__":
     unittest.main()
 

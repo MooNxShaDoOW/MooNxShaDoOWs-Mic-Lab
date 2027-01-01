@@ -67,6 +67,7 @@ const AR = {
   "silence": "صمت تام بين الكلام - ما يطلع أي صوت وانت ساكت",
   "Mic boost": "تقوية المايك",
   "Volume": "الصوت",
+  "Wide voice": "صوت واسع", "wide_sub": "صوتك يصير أوسع، كأنه حول ربعك مو من نقطة وحدة في النص. حلو للسوالف والغنا والقصص، وللألعاب الأفضل تخليه مطفي. لازم سماعات عندهم وبرنامج يرسل مايكك ستيريو، والباقين يسمعون صوتك العادي.",
   "Hear yourself": "اسمع نفسك",
   "mon_sub": "اسمع المايك بعد التنظيف مباشرة. استخدم سماعات - السماعات الخارجية ترجّع صدى للمايك.",
   "Setup": "الإعداد",
@@ -430,7 +431,7 @@ function draw(st) {
     $("#o_" + k).textContent = SLIDERS[k](+el.value);
     fillRange(el);
   }
-  for (const k of ["clean_on", "low_cut", "auto_level", "monitor", "silence"]) $("#" + k).checked = !!s[k];
+  for (const k of ["clean_on", "low_cut", "auto_level", "monitor", "silence", "wide"]) $("#" + k).checked = !!s[k];
   $("#autostart").checked = !!st.autostart;
   accent(s.accent);
   $("#accents").innerHTML = st.accents.map(a => `<button class="${(s.accent || "default") === a ? "on" : ""}" data-accent="${a}" title="${a}"
@@ -622,7 +623,7 @@ function wire() {
   $("#q_reset").onclick = () => { if (S) replaceAll(Object.fromEntries(["gate", "silence", "compressor", "deess", "warmth"].map(k => [k, S.defaults[k]]))); };
   $("#undo_go").onclick = () => { const u = undo; keepUndo(null); if (u) for (const [k, v] of Object.entries(u)) set(k, v); };
   $("#undo_x").onclick = () => keepUndo(null);
-  for (const k of ["clean_on", "low_cut", "auto_level", "monitor", "silence"]) $("#" + k).onchange = e => set(k, e.target.checked);
+  for (const k of ["clean_on", "low_cut", "auto_level", "monitor", "silence", "wide"]) $("#" + k).onchange = e => set(k, e.target.checked);
   $("#mic").onchange = $("#mic2").onchange = e => set("mic", e.target.value);
   $("#view").onclick = e => { view(!simple); try { localStorage.setItem("mode", simple ? "simple" : "advanced"); } catch (x) {} e.currentTarget.blur(); window.scrollTo(0, 0); };
   $("#monitor_device").onchange = e => set("monitor_device", e.target.value);

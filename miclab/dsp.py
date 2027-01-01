@@ -747,6 +747,7 @@ DEFAULTS = {
     "pitch": 0.0,             # semitones -12..+12
     "auto_level": True,
     "output_gain": 0.0,       # dB, -12..+12
+    "wide": False,            # left and right, see wide.py
     "mute": False,
     "monitor": False,
     "monitor_volume": 0.8,

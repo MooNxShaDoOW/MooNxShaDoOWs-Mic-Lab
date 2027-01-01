@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 from . import dsp
+from .wide import HALF, Wide
 
 SR = dsp.SR
 BLOCK = dsp.BLOCK
@@ -38,6 +39,17 @@ EXCLUSIVE_CABLE = False
 TAPS = 16
 
 
+def both(x):
+    """The same sound on the left and the right."""
+    return np.repeat(x[:, None], 2, axis=1)
+
+
+def slope(x, a, b):
+    """A ramp from a to b that fits x (one channel, or left and right)."""
+    r = np.linspace(a, b, len(x), dtype=np.float32)
+    return r if x.ndim == 1 else r[:, None]
+
+
 class Fifo:
     """Finished sound waiting for one output device. 20 Dec (a friend heard stutters while talking on default settings):
     it used to keep ~21 ms ready, and when it ran dry - a slow moment on that PC, or the output's clock running a hair
@@ -47,7 +59,9 @@ class Fifo:
       - a gap that still happens fades out and back in (no hard cut, no click)
     30 Dec: the cable takes 30 ms at a time (1440 samples) - more than the 32 ms start left any room for, so every start
     had a dropout or two in its first minutes. The first read now tells how much the device takes, and the cushion starts
-    at that plus two blocks. After quiet minutes without a gap it shrinks again, one block at a time (never below that)."""
+    at that plus two blocks. After quiet minutes without a gap it shrinks again, one block at a time (never below that).
+    1 Jan: it can hold left and right (Wide voice). It does so from the first wide block until the last one has been played;
+    the rest of the time there is one channel and everything is counted as it always was."""
     MAX_STRETCH = 0.002
     CALM = 300.0                                     # seconds without a gap before it tries a block less
 
@@ -68,6 +82,7 @@ class Fifo:
         self.calm, self.calm_need = 0, self.CALM     # samples played since the last gap / seconds needed to shrink
         self.shrunk = False
         self.ending = False
+        self.same = 0                                # since how many samples left and right are the same again
 
     def _fit(self, n):
         """The device takes n at a time: is the cushion big enough for that?"""
@@ -84,10 +99,28 @@ class Fifo:
         with self.lock:
             self.ending = self.primed
             if not self.primed:
-                self.buf = np.zeros(0, np.float32)
+                self.buf = self.buf[:0]
+
+    def _channels(self, x):
+        """Wide voice was switched on or off: make the sound that waits here and the new block x alike."""
+        if x.ndim == 2:
+            self.same = 0
+            if self.buf.ndim == 1:
+                self.buf, self.last = both(self.buf), both(self.last)
+                self.hist = None if self.hist is None else both(self.hist)
+        elif self.buf.ndim == 2:
+            if self.same >= len(self.buf) + TAPS:                # everything wide has been played: one channel again
+                self.buf, self.last = self.buf[:, 0].copy(), self.last[:, 0].copy()
+                self.hist = None if self.hist is None else self.hist[:, 0].copy()
+            else:
+                self.same += len(x)
+                x = both(x)
+        return x
 
     def write(self, x):
         with self.lock:
+            if x.ndim == 2 or self.buf.ndim == 2:
+                x = self._channels(x)
             self.buf = np.concatenate([self.buf, x])
             if len(self.buf) > self.max:                   # the output fell far behind: drop the oldest
                 self.buf = self.buf[-self.target:]
@@ -100,7 +133,7 @@ class Fifo:
             if n > self.asked:
                 self._fit(n)
             if not self.primed or self.ending or len(self.buf) < n + 2:
-                out = np.zeros(n, np.float32)
+                out = np.zeros((n,) + self.buf.shape[1:], np.float32)
                 if self.primed:                            # ran dry: fade out what's left, then wait for a refill
                     self.primed = False
                     if not self.ending:
@@ -112,11 +145,11 @@ class Fifo:
                     self.ending = False
                     k = min(len(self.buf), n)
                     if k:
-                        out[:k] = self.buf[:k] * np.linspace(1.0, 0.0, k, dtype=np.float32)
+                        out[:k] = self.buf[:k] * slope(out[:k], 1.0, 0.0)
                     else:
                         f = min(n, 96)
-                        out[:f] = float(self.last[-1]) * np.linspace(1.0, 0.0, f, dtype=np.float32)
-                    self.buf = np.zeros(0, np.float32)
+                        out[:f] = self.last[-1:] * slope(out[:f], 1.0, 0.0)
+                    self.buf = self.buf[:0]
                     self.phase, self.hist = 0.0, None
                     self.fade_in = True
                     self.last = out[-1:]
@@ -132,7 +165,7 @@ class Fifo:
             need = int(np.floor(end)) + TAPS // 2 + 1
             if (abs(ratio - 1.0) < 1e-9 and self.phase == 0.0) or len(self.buf) < need:
                 out, self.buf = self.buf[:n].copy(), self.buf[n:]     # plain read (or not enough for a stretched one)
-                self.phase, self.hist = 0.0, np.concatenate([self.hist if self.hist is not None else np.zeros(0, np.float32), out])[-TAPS:]
+                self.phase, self.hist = 0.0, np.concatenate([self.hist if self.hist is not None else out[:0], out])[-TAPS:]
             else:
                 pos = self.phase + np.arange(n, dtype=np.float64) * ratio
                 i = np.floor(pos).astype(np.int64)
@@ -144,7 +177,10 @@ class Fifo:
                 d = k[None, :] - t[:, None]
                 w = np.sinc(d) * (0.42 + 0.5 * np.cos(np.pi * d / (TAPS // 2)) + 0.08 * np.cos(2 * np.pi * d / (TAPS // 2)))
                 w /= w.sum(axis=1, keepdims=True)
-                out = np.sum(b[idx] * w, axis=1).astype(np.float32)          # windowed-sinc: clean even at 16 kHz
+                if b.ndim == 1:
+                    out = np.sum(b[idx] * w, axis=1).astype(np.float32)          # windowed-sinc: clean even at 16 kHz
+                else:
+                    out = np.stack([np.sum(b[:, c][idx] * w, axis=1) for c in (0, 1)], axis=1).astype(np.float32)
                 adv = int(np.floor(end))
                 self.phase = end - adv
                 self.buf = self.buf[adv:]
@@ -152,7 +188,7 @@ class Fifo:
                 self.hist = kept[-TAPS:].copy()
             if self.fade_in:                               # back after a gap: fade in over ~2 ms
                 f = min(n, 96)
-                out[:f] *= np.linspace(0.0, 1.0, f, dtype=np.float32)
+                out[:f] *= slope(out[:f], 0.0, 1.0)
                 self.fade_in = False
             self.last = out[-1:]
             self.calm += n
@@ -425,6 +461,7 @@ class Engine:
         self.mic_name, self.home_mic = "", ""      # the mic you use when you left the choice to Windows
         self.mon_chosen = ""
         self.pc, self.pc_volume = None, 0.6        # pcsound.PcSound, once you switched it on
+        self.wide = Wide()
         self.tap = None                            # Voice Check: a list that gets the mic's blocks as they come in
         self.clip = None                           # [sound, position, name, alone] being played in your headphones
         self.latency = {"in": 0.0, "out": 0.0}
@@ -461,6 +498,11 @@ class Engine:
             except Exception as e:                                   # never take the mic down
                 self.log("chain error: %r" % (e,))
                 y = np.zeros(BLOCK, np.float32)
+            try:
+                y, side = self.wide.process(y, bool(self.chain.s.get("wide")))
+            except Exception as e:                                   # then without it
+                self.log("wide voice: %r" % (e,))
+                self.wide, side = Wide(), None
             out, pc = y, self.pc
             if pc is not None and pc.busy():                         # what your PC plays goes under your voice (to the others only)
                 try:
@@ -471,13 +513,18 @@ class Engine:
                     self.log("pc sound: %r" % (e,))
                     pc.set(False)
                     out, self.pc = y, None
+            you = y
+            if side is not None:                                     # left and right; what your PC plays stays in the middle
+                lr = self.wide.spread(out, side)
+                out, you = lr, lr if out is y else lr - (out - y)[:, None]
             self.cable_fifo.write(out)
             clip = self._next_clip()
             if clip is not None:
                 hear = self.chain.s.get("monitor") and not clip[1]
-                self.mon_fifo.write(clip[0] + y * float(self.chain.s.get("monitor_volume", 0.8)) if hear else clip[0])
+                mine = you * float(self.chain.s.get("monitor_volume", 0.8)) if hear else None
+                self.mon_fifo.write(clip[0] if mine is None else mine + (clip[0] if mine.ndim == 1 else clip[0][:, None]))
             elif self.chain.s.get("monitor"):
-                self.mon_fifo.write(y * float(self.chain.s.get("monitor_volume", 0.8)))
+                self.mon_fifo.write(you * float(self.chain.s.get("monitor_volume", 0.8)))
             elif len(self.mon_fifo.buf) and not self.mon_fifo.ending:
                 self.mon_fifo.finish()
             busy += time.perf_counter() - t
@@ -536,7 +583,8 @@ class Engine:
         """About how long your voice takes from the mic to the virtual mic."""
         s = self.chain.s
         proc = BLOCK * (1 + (3 if s.get("clean_on") and self.chain.cleaner else 0)) \
-            + (127 if float(s.get("deess", 0)) > 0.001 else 0) + (1000 if abs(float(s.get("pitch", 0))) > 0.01 else 0)
+            + (127 if float(s.get("deess", 0)) > 0.001 else 0) + (1000 if abs(float(s.get("pitch", 0))) > 0.01 else 0) \
+            + (HALF if s.get("wide") else 0)
         return int(round(1000.0 * (proc / SR + self.latency["in"] + self.latency["out"]) + self.cable_fifo.ms()))
 
     def _note_latency(self, which):
@@ -575,7 +623,10 @@ class Engine:
             if seen is not None:
                 seen["t"] = time.monotonic()                         # the device is still asking (for healthy())
             y = fifo.read(frames)
-            outdata[:] = y[:, None]
+            if y.ndim == 1:
+                outdata[:] = y[:, None]
+            else:                                                   # left and right (a device with one channel: your plain voice)
+                outdata[:] = y if outdata.shape[1] == 2 else y.mean(axis=1, keepdims=True)
             if seen is not None and seen.get("check"):              # kernel-mode check: is the voice going out?
                 if float(np.sqrt(np.mean(y * y))) > 0.006:            # about -45 dBFS: talking
                     seen["sent"] = seen.get("sent", 0) + 1

@@ -24,7 +24,7 @@ sys.path.insert(0, ROOT)
 from miclab import dsp, hotkey, updater, voicecheck    # noqa: E402
 
 NAME = "MooNxShaDoOW's Mic Lab"
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 PORT = 8790
 UI = os.path.join(HERE, "ui")
 MODEL = os.path.join(ROOT, "models", "denoiser_model.onnx")
@@ -32,7 +32,7 @@ DATA = os.path.join(ROOT, "user")             # settings + log (yours, never shi
 SETTINGS = os.path.join(DATA, "settings.json")      # next to it: .bak = the same again, in case this one gets damaged
 SOUNDS = os.path.join(DATA, "sounds.json")          # My sounds (with a .bak too)
 SOUND_KEYS = ("input_gain", "clean_on", "strength", "tone", "low_cut", "bass", "clarity", "air", "gate", "silence",
-              "compressor", "deess", "warmth", "pitch", "auto_level", "output_gain")
+              "compressor", "deess", "warmth", "pitch", "auto_level", "output_gain", "wide")
 MAX_SOUNDS = 12
 HOTKEY_MODES = ("press", "mute", "talk")            # press = on / off, mute = muted while held, talk = heard while held
 MUTEX = "MooNxShaDoOWsMicLab.Engine"

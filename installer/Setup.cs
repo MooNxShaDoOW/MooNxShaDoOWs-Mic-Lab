@@ -24,12 +24,12 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyTitle("MooNxShaDoOW's Mic Lab - Setup")]
 [assembly: System.Reflection.AssemblyProduct("MooNxShaDoOW's Mic Lab")]
 [assembly: System.Reflection.AssemblyCompany("MooNxShaDoOW")]
-[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.1.0.0")]
 
 static class Info
 {
     public const string Name = "MooNxShaDoOW's Mic Lab";
-    public const string Version = "2.0.0";
+    public const string Version = "2.1.0";
     public const string Folder = "MooNxShaDoOWs Mic Lab";
     public const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\MooNxShaDoOWsMicLab";
     public const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";

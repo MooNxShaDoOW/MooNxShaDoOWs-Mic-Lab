@@ -329,6 +329,15 @@ Choose a style with one click: *Natural, Warm, Clear, Radio, Podcast, Phone, Stu
 ### Pitch
 Makes your voice deeper or higher. **0** is your own voice, and **-1 to -3** gives a deeper radio voice.
 
+### Wide voice
+<img src="docs/guide/wide-en.png" width="460" alt="The Wide voice switch">
+
+Your voice sounds bigger, spread out around your friends instead of one spot in the middle. It's off until you switch it on.
+- Nice for chatting, singing and telling stories. **For gaming, leave it off**: a voice in the middle leaves the left and right free for footsteps.
+- Your friends need headphones, and the app has to send your mic in **stereo**. Many call apps and games send it in mono: then everyone simply hears your normal voice.
+- Want to hear it? Put on headphones and switch on **Hear yourself**.
+- **My sounds** remembers it: save one sound with it on and one with it off, and switch with one click.
+
 ### Level
 - **Auto-level** raises you when you talk quietly and holds you back when you shout. Leave it on.
 - **Mic boost** makes a quiet mic louder.
